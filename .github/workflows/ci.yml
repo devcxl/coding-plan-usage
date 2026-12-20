@@ -41,6 +41,18 @@ jobs:
           cache: true
       - name: Build packages
         run: go tool mygo build -platform linux/amd64
+      - name: Build Arch Linux package
+        run: |
+          docker run --rm \
+            -v "$PWD/build/linux-amd64:/pkg" \
+            -w /pkg \
+            archlinux:base-devel \
+            bash -euo pipefail -c '
+              useradd -m builder
+              chown -R builder:builder /pkg
+              su builder -c "makepkg --noconfirm --nodeps --force"
+              chmod -R a+rX /pkg
+            '
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -50,5 +62,6 @@ jobs:
             build/linux-amd64/*.deb
             build/linux-amd64/*.rpm
             build/linux-amd64/*.tar.gz
+            build/linux-amd64/*.pkg.tar.zst
             build/linux-amd64/install.sh
             build/linux-amd64/PKGBUILD

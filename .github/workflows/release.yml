@@ -71,7 +71,7 @@ jobs:
             platform: "linux/amd64,linux/arm64"
             # install.sh is identical for both Linux targets, so upload it
             # once (release assets share one namespace).
-            assets: "build/*/*.deb build/*/*.rpm build/*/*.tar.gz build/linux-amd64/install.sh"
+            assets: "build/*/*.deb build/*/*.rpm build/*/*.tar.gz build/*/*.pkg.tar.zst build/linux-amd64/install.sh build/linux-amd64/PKGBUILD build/linux-amd64/coding-plan-usage-256x256.png build/linux-amd64/coding-plan-usage-512x512.png"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -83,6 +83,19 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y nsis
       - name: Build packages
         run: go tool mygo build -platform "${{ matrix.platform }}"
+      - name: Build Arch Linux package
+        if: matrix.name == 'Linux'
+        run: |
+          docker run --rm \
+            -v "$PWD/build/linux-amd64:/pkg" \
+            -w /pkg \
+            archlinux:base-devel \
+            bash -euo pipefail -c '
+              useradd -m builder
+              chown -R builder:builder /pkg
+              su builder -c "makepkg --noconfirm --nodeps --force"
+              chmod -R a+rX /pkg
+            '
       - name: Upload assets to the draft release
         env:
           GH_TOKEN: ${{ github.token }}

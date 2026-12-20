@@ -70,6 +70,16 @@ OpenDesign 读取额度需要账号的 **control key**（`vela_ctrl_…`），`s
 - `refreshSeconds` 会被限制在 30–3600 秒之间；缺失的文件或字段会被忽略。空 `apiKey`/`controlKey` 的条目会被跳过。
 - 配置文件模板见 [`config.example.json`](config.example.json)。
 
+## 安装
+
+从 [GitHub Releases](https://github.com/devcxl/coding-plan-usage/releases) 下载对应平台的安装包：
+
+- **Arch Linux / Manjaro**：`sudo pacman -U coding-plan-usage-<version>-1-x86_64.pkg.tar.zst`。也可以下载 `PKGBUILD`、`coding-plan-usage-<version>-linux-amd64.tar.gz` 和两个图标 PNG 到同一目录，执行 `makepkg -si` 自行构建。
+- **Debian / Ubuntu**：`sudo apt install ./coding-plan-usage_<version>_amd64.deb`
+- **Fedora / RPM**：`sudo dnf install ./coding-plan-usage-<version>-1.x86_64.rpm`
+- **其他 Linux**：解压 `coding-plan-usage-<version>-linux-amd64.tar.gz`，运行 `sh install.sh`。
+- **macOS / Windows**：分别使用 `.dmg` 和 `-setup-*.exe`。
+
 ## 开发与构建
 
 需要 Go 1.27+。项目把 MyGo CLI 固定为 Go tool（`go.mod` 中的 `tool`），无需额外安装：
