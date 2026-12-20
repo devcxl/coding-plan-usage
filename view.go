@@ -95,7 +95,7 @@ func (a *app) view() {
 				OnClick(a.Refresh)
 		})
 
-		ui.ScrollView().Style(s.Grow(1)).Children(func() {
+		ui.ScrollView().Style(s.Grow(1), s.Gap(14), s.Padding(0, 0, 10, 0)).Children(func() {
 			for _, def := range a.providers {
 				sig := a.status[def.ID]
 				ui.Dynamic(func() {
