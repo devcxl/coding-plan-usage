@@ -2,7 +2,7 @@
 
 Coding Plan Usage 支持为 **OpenCode Go、OpenDesign、Command Code** 各配置多个账号。凭据来源规则：
 
-1. **应用配置文件与应用内登录**：`~/.config/coding-plan-usage/config.json`（手写）和 `accounts.json`（应用内登录自动保存），每个供应商是账号数组，用 `name` 区分。
+1. **应用内添加账号 / 配置文件**：三张卡片里都有添加账号按钮——OpenDesign 设备授权、Command Code 浏览器授权、OpenCode Go 粘贴 API Key；保存到 `accounts.json` 后与手写的 `config.json` 合并，每个供应商是账号数组，用 `name` 区分。
 2. **环境变量**：作为额外账号加入；与其他账号相同的 Key 自动去重。适合临时测试或只用一个账号。
 3. **各工具自己的本机登录文件**：只读，不修改原文件。OpenCode Go / Command Code 在应用没有配置任何账号时自动读取；OpenDesign 的 `~/.amr/config.json` profiles 始终与配置合并（按 control key 去重）。
 
@@ -87,7 +87,17 @@ Authorization: Bearer <API Key>
 2. 在 Console 中创建 API Key（通常以 `sk-` 开头）。
 3. 任选下面一种方式交给本应用。
 
-### 方式 A：应用配置文件（多账号）
+### 方式 A：应用内添加 API Key（推荐）
+
+OpenCode Go 的用量接口 `/zen/go/v1/usage` 只接受 API Key，**OpenCode Go 没有自己的 OAuth 登录**（OpenCode CLI 里的 Console 登录是 Console 账号流程，也不会直接给 Go 用量查询提供密钥）。所以应用内提供的是简单的 API Key 录入弹窗：
+
+1. 展开 OpenCode Go 卡片，点击 **「＋ 添加 OpenCode Go 账号」**。
+2. 点击弹窗里的「打开 Console」（或手动打开 <https://opencode.ai/console>），在 Console 里创建 Go API Key（v2 Console 通常在 Settings → 点击账号名 → Create；Keys 页的 `oc_sk_` workspace key 不适用于 Go）。
+3. 把 Key 粘贴到弹窗，账号名称可选，点「保存」。应用会验证并刷新用量，账号保存到 `~/.config/coding-plan-usage/accounts.json`。
+
+多账号重复这一步即可。下面配置文件方式仍然可用，两者会自动合并去重。
+
+### 方式 B：应用配置文件（多账号）
 
 ```json
 {
@@ -98,7 +108,7 @@ Authorization: Bearer <API Key>
 }
 ```
 
-### 方式 B：环境变量（追加一个账号）
+### 方式 C：环境变量（追加一个账号）
 
 ```sh
 export OPENCODE_GO_API_KEY="sk-..."
@@ -106,7 +116,7 @@ export OPENCODE_GO_API_KEY="sk-..."
 
 环境变量账号显示名为「环境变量」，如果与配置文件里某个账号 Key 相同则不会重复添加。多个账号请用配置文件。
 
-### 方式 C：复用 OpenCode 自己的登录（自动读取）
+### 方式 D：复用 OpenCode 自己的登录（自动读取）
 
 执行过 `opencode auth login` 并选择 OpenCode Go 后，OpenCode 会把 Key 写入：
 
@@ -326,7 +336,17 @@ Authorization: Bearer <API Key>
 2. **CLI 登录**：执行 `commandcode login`，CLI 会把当前账号的 Key 写入 `~/.commandcode/auth.json`，本应用会自动读取其中的 `apiKey`。
 3. **手动填写**：把 Key 填到应用配置文件或环境变量。
 
-### 方式 A：应用配置文件（多账号）
+### 方式 A：应用内浏览器登录（推荐）
+
+Command Code 有和 CLI 一样的浏览器授权登录流程，应用已内置：
+
+1. 展开 Command Code 卡片，点击 **「＋ 登录 Command Code 账号」**。
+2. 应用会在本机 `127.0.0.1` 启动一次性回调服务，并自动打开 `commandcode.ai/studio/auth/cli` 授权页。
+3. 在浏览器里批准这台设备的 Key 后，Command Code 会把新 Key 回调给应用，应用自动保存到 `~/.config/coding-plan-usage/accounts.json` 并刷新用量。
+
+不需要安装 Command Code CLI，也不需要手动复制 Key。多账号重复点击即可，每次在浏览器里选择/登录对应账号。
+
+### 方式 B：应用配置文件（多账号）
 
 ```json
 {
@@ -337,13 +357,13 @@ Authorization: Bearer <API Key>
 }
 ```
 
-### 方式 B：环境变量（追加一个账号）
+### 方式 C：环境变量（追加一个账号）
 
 ```sh
 export COMMANDCODE_API_KEY="..."
 ```
 
-### 方式 C：复用 Command Code CLI 登录（自动读取）
+### 方式 D：复用 Command Code CLI 登录（自动读取）
 
 ```sh
 commandcode login

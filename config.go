@@ -176,37 +176,10 @@ func readManagedAccounts(path string) managedAccountsFile {
 	return mf
 }
 
-// addManagedOpenDesignAccount adds (or updates) an OpenDesign account in
-// accounts.json, read-modify-write so other providers' managed accounts stay.
-func addManagedOpenDesignAccount(path string, acc OpenDesignAccount) error {
+func updateManagedAccounts(path string, mutate func(*managedAccountsFile) error) error {
 	mf := readManagedAccounts(path)
-	acc.ControlKey = strings.TrimSpace(acc.ControlKey)
-	acc.WorkspaceID = strings.TrimSpace(acc.WorkspaceID)
-	acc.Name = strings.TrimSpace(acc.Name)
-	if acc.ControlKey == "" {
-		return os.ErrInvalid
-	}
-	found := false
-	for i, x := range mf.OpenDesign {
-		if strings.TrimSpace(x.ControlKey) != acc.ControlKey {
-			continue
-		}
-		if acc.Name != "" {
-			x.Name = acc.Name
-		}
-		if acc.WorkspaceID != "" {
-			x.WorkspaceID = acc.WorkspaceID
-		}
-		mf.OpenDesign[i] = x
-		found = true
-		break
-	}
-	if !found {
-		mf.OpenDesign = append(mf.OpenDesign, fileAccount{
-			Name:        acc.Name,
-			ControlKey:  acc.ControlKey,
-			WorkspaceID: acc.WorkspaceID,
-		})
+	if err := mutate(&mf); err != nil {
+		return err
 	}
 	b, err := json.MarshalIndent(mf, "", "  ")
 	if err != nil {
@@ -220,6 +193,76 @@ func addManagedOpenDesignAccount(path string, acc OpenDesignAccount) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+func upsertFileAccount(list []fileAccount, acc fileAccount, same func(a, b fileAccount) bool) []fileAccount {
+	for i, x := range list {
+		if !same(x, acc) {
+			continue
+		}
+		if acc.Name != "" {
+			x.Name = acc.Name
+		}
+		if acc.WorkspaceID != "" {
+			x.WorkspaceID = acc.WorkspaceID
+		}
+		list[i] = x
+		return list
+	}
+	return append(list, acc)
+}
+
+// addManagedOpenDesignAccount adds (or updates) an OpenDesign account in
+// accounts.json, read-modify-write so other providers' managed accounts stay.
+func addManagedOpenDesignAccount(path string, acc OpenDesignAccount) error {
+	acc.ControlKey = strings.TrimSpace(acc.ControlKey)
+	acc.WorkspaceID = strings.TrimSpace(acc.WorkspaceID)
+	acc.Name = strings.TrimSpace(acc.Name)
+	if acc.ControlKey == "" {
+		return os.ErrInvalid
+	}
+	return updateManagedAccounts(path, func(mf *managedAccountsFile) error {
+		mf.OpenDesign = upsertFileAccount(mf.OpenDesign, fileAccount{
+			Name: acc.Name, ControlKey: acc.ControlKey, WorkspaceID: acc.WorkspaceID,
+		}, func(a, b fileAccount) bool {
+			return strings.TrimSpace(a.ControlKey) == strings.TrimSpace(b.ControlKey)
+		})
+		return nil
+	})
+}
+
+// addManagedOpenCodeAccount adds (or updates) an OpenCode Go API key.
+func addManagedOpenCodeAccount(path string, acc OpenCodeAccount) error {
+	acc.APIKey = strings.TrimSpace(acc.APIKey)
+	acc.Name = strings.TrimSpace(acc.Name)
+	if acc.APIKey == "" {
+		return os.ErrInvalid
+	}
+	return updateManagedAccounts(path, func(mf *managedAccountsFile) error {
+		mf.OpenCode = upsertFileAccount(mf.OpenCode, fileAccount{
+			Name: acc.Name, APIKey: acc.APIKey,
+		}, func(a, b fileAccount) bool {
+			return strings.TrimSpace(a.APIKey) == strings.TrimSpace(b.APIKey)
+		})
+		return nil
+	})
+}
+
+// addManagedCommandCodeAccount adds (or updates) a Command Code API key.
+func addManagedCommandCodeAccount(path string, acc CommandCodeAccount) error {
+	acc.APIKey = strings.TrimSpace(acc.APIKey)
+	acc.Name = strings.TrimSpace(acc.Name)
+	if acc.APIKey == "" {
+		return os.ErrInvalid
+	}
+	return updateManagedAccounts(path, func(mf *managedAccountsFile) error {
+		mf.CommandCode = upsertFileAccount(mf.CommandCode, fileAccount{
+			Name: acc.Name, APIKey: acc.APIKey,
+		}, func(a, b fileAccount) bool {
+			return strings.TrimSpace(a.APIKey) == strings.TrimSpace(b.APIKey)
+		})
+		return nil
+	})
 }
 
 // loadCredentialConfig resolves credentials from:

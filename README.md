@@ -23,7 +23,10 @@
 - 原生界面（无 WebView）：每家一张卡片，显示套餐、进度条、已用百分比、额度明细、重置倒计时与余额。
 - **多账号**：三家都支持配置多个账号；同一供应商的多个账号显示在一张卡片里，各自独立显示套餐、进度条、错误与余额。托盘图标、Tooltip 和摘要按该供应商所有账号中最高使用率计算。
 - **可折叠卡片**：点击供应商卡片标题即可折叠/展开该供应商，折叠状态保存在 `~/.config/coding-plan-usage/ui-state.json`。
-- **OpenDesign 应用内登录**：点击 OpenDesign 卡片里的「＋ 登录 OpenDesign 账号」，自动打开浏览器完成设备授权（显示确认码），批准后自动保存账号并刷新，无需手动运行脚本或编辑配置文件；账号保存在 `~/.config/coding-plan-usage/accounts.json`。
+- **三家都支持应用内添加账号**（无需手动运行脚本或编辑配置文件，账号保存在 `~/.config/coding-plan-usage/accounts.json`）：
+  - **OpenDesign**：「＋ 登录 OpenDesign 账号」→ 浏览器设备授权（显示确认码）→ 自动保存并刷新。
+  - **Command Code**：「＋ 登录 Command Code 账号」→ 打开 Command Code Studio 批准这台设备 → 本地回调接收 API Key → 自动保存并刷新。
+  - **OpenCode Go**：「＋ 添加 OpenCode Go 账号」→ 在弹窗里粘贴 OpenCode Go API Key（可一键打开 OpenCode Console）；OpenCode Go 没有自己的 OAuth，用量接口只接受 API Key。
 - 自动刷新（默认 300 秒，可配置），也可以点「刷新」或按 `Ctrl/Cmd+R` 手动刷新。
 - 缺少凭据、网络失败、登录失效、无订阅或部分接口失败都会在对应卡片上明确提示，不伪造 0 用量。
 
@@ -119,7 +122,9 @@ MYGO_AUTOMATION=/tmp/cpu.sock mygo-automation snapshot
 | `view.go` | MyGo 原生 UI 视图：标题栏与三张供应商卡片 |
 | `providers.go` | 三家用量 HTTP 请求、响应解析、错误处理 |
 | `config.go` | 配置文件、`accounts.json`、环境变量、工具登录文件的凭据解析与保存 |
-| `opendesign_login.go` | OpenDesign 设备授权登录（应用内弹窗、浏览器批准、自动保存账号） |
+| `opendesign_login.go` | 应用内登录弹窗与 OpenDesign 设备授权流程 |
+| `commandcode_login.go` | Command Code 浏览器登录（本地回调接收 API Key） |
+| `opencode_login.go` | OpenCode Go API Key 录入与保存 |
 | `automation_e2e.go` | `e2e` 构建标签下的 MyGo 自动化插件入口 |
 | `*_test.go` | 解析/请求/配置/格式化测试与 `ui.NewTester` 视图测试 |
 

@@ -78,18 +78,20 @@ type Config struct {
 }
 
 const (
-	defaultOpenCodeURL     = "https://opencode.ai/zen/go/v1/usage"
-	defaultCommandCodeBase = "https://api.commandcode.ai"
-	defaultOpenDesignBase  = "https://amr-api.open-design.ai"
+	defaultOpenCodeURL       = "https://opencode.ai/zen/go/v1/usage"
+	defaultCommandCodeBase   = "https://api.commandcode.ai"
+	defaultCommandCodeStudio = "https://commandcode.ai"
+	defaultOpenDesignBase    = "https://amr-api.open-design.ai"
 )
 
 // UsageClient fetches the three providers. Its URLs are fields so tests can
 // point them at a local server.
 type UsageClient struct {
-	HTTP            *http.Client
-	OpenCodeURL     string
-	CommandCodeBase string
-	OpenDesignBase  string
+	HTTP              *http.Client
+	OpenCodeURL       string
+	CommandCodeBase   string
+	CommandCodeStudio string
+	OpenDesignBase    string
 }
 
 func defaultUsageClient() *UsageClient {
@@ -105,10 +107,11 @@ func defaultUsageClient() *UsageClient {
 		MaxIdleConnsPerHost:   4,
 	}
 	return &UsageClient{
-		HTTP:            &http.Client{Timeout: 20 * time.Second, Transport: transport},
-		OpenCodeURL:     defaultOpenCodeURL,
-		CommandCodeBase: defaultCommandCodeBase,
-		OpenDesignBase:  defaultOpenDesignBase,
+		HTTP:              &http.Client{Timeout: 20 * time.Second, Transport: transport},
+		OpenCodeURL:       defaultOpenCodeURL,
+		CommandCodeBase:   defaultCommandCodeBase,
+		CommandCodeStudio: defaultCommandCodeStudio,
+		OpenDesignBase:    defaultOpenDesignBase,
 	}
 }
 

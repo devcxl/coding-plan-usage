@@ -21,15 +21,17 @@ import (
 // app holds the dashboard's state. Signals are written on the main thread
 // only: handlers, timers, and callbacks posted from fetch goroutines.
 type app struct {
-	providers []providerDef
-	status    map[string]*ui.Signal[*ProviderStatus]
-	updated   *ui.Signal[time.Time]
-	loading   *ui.Signal[bool]
-	now       *ui.Signal[time.Time]
-	startKey  *ui.Signal[int]
-	collapsed map[string]*ui.Signal[bool]
-	loginOpen *ui.Signal[bool]
-	login     *ui.Signal[*odLoginState]
+	providers         []providerDef
+	status            map[string]*ui.Signal[*ProviderStatus]
+	updated           *ui.Signal[time.Time]
+	loading           *ui.Signal[bool]
+	now               *ui.Signal[time.Time]
+	startKey          *ui.Signal[int]
+	collapsed         map[string]*ui.Signal[bool]
+	loginOpen         *ui.Signal[bool]
+	login             *ui.Signal[*loginState]
+	opencodeKeyDraft  *ui.Signal[string]
+	opencodeNameDraft *ui.Signal[string]
 
 	interval time.Duration
 	client   *UsageClient
@@ -59,19 +61,21 @@ type app struct {
 func newApp() *app {
 	client := defaultUsageClient()
 	a := &app{
-		providers: providerDefs,
-		status:    make(map[string]*ui.Signal[*ProviderStatus], len(providerDefs)),
-		updated:   ui.NewSignal(time.Time{}),
-		loading:   ui.NewSignal(false),
-		now:       ui.NewSignal(time.Now()),
-		startKey:  ui.NewSignal(1),
-		collapsed: make(map[string]*ui.Signal[bool], len(providerDefs)),
-		loginOpen: ui.NewSignal(false),
-		login:     ui.NewSignal[*odLoginState](nil),
-		interval:  300 * time.Second,
-		client:    client,
-		cfg:       systemCredentialConfig,
-		closedCh:  make(chan struct{}),
+		providers:         providerDefs,
+		status:            make(map[string]*ui.Signal[*ProviderStatus], len(providerDefs)),
+		updated:           ui.NewSignal(time.Time{}),
+		loading:           ui.NewSignal(false),
+		now:               ui.NewSignal(time.Now()),
+		startKey:          ui.NewSignal(1),
+		collapsed:         make(map[string]*ui.Signal[bool], len(providerDefs)),
+		loginOpen:         ui.NewSignal(false),
+		login:             ui.NewSignal[*loginState](nil),
+		opencodeKeyDraft:  ui.NewSignal(""),
+		opencodeNameDraft: ui.NewSignal(""),
+		interval:          300 * time.Second,
+		client:            client,
+		cfg:               systemCredentialConfig,
+		closedCh:          make(chan struct{}),
 	}
 	for _, def := range providerDefs {
 		a.status[def.ID] = ui.NewSignal(&ProviderStatus{ID: def.ID, Name: def.Name})

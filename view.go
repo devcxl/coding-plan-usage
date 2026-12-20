@@ -108,7 +108,7 @@ func (a *app) view() {
 
 		ui.Text("点击托盘图标显示/隐藏窗口 · 右键可刷新或退出").Style(mutedStyle)
 	})
-	a.openDesignLoginDialog()
+	a.loginDialog()
 }
 
 // providerCard draws one provider's card. Its header toggles the card;
@@ -163,10 +163,19 @@ func (a *app) providerCard(ps ProviderStatus) {
 		})
 
 		ui.Show(expanded, func() {
-			if ps.ID == "opendesign" {
-				ui.Button("＋ 登录 OpenDesign 账号").
+			label, action := "", func() {}
+			switch ps.ID {
+			case "opencode":
+				label, action = "＋ 添加 OpenCode Go 账号", a.startOpenCodeKeyLogin
+			case "opendesign":
+				label, action = "＋ 登录 OpenDesign 账号", a.startOpenDesignLogin
+			case "commandcode":
+				label, action = "＋ 登录 Command Code 账号", a.startCommandCodeLogin
+			}
+			if label != "" {
+				ui.Button(label).
 					Style(s.Width(s.Fill), s.Radius(8), s.FontSize(12), s.Padding(6, 10, 6, 10)).
-					OnClick(a.startOpenDesignLogin)
+					OnClick(action)
 			}
 			if len(ps.Accounts) == 0 {
 				ui.Text("暂无用量数据").Style(mutedStyle)
