@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -92,8 +93,19 @@ type UsageClient struct {
 }
 
 func defaultUsageClient() *UsageClient {
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   8 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		TLSHandshakeTimeout:   8 * time.Second,
+		ResponseHeaderTimeout: 12 * time.Second,
+		IdleConnTimeout:       60 * time.Second,
+		MaxIdleConnsPerHost:   4,
+	}
 	return &UsageClient{
-		HTTP:            &http.Client{Timeout: 25 * time.Second},
+		HTTP:            &http.Client{Timeout: 20 * time.Second, Transport: transport},
 		OpenCodeURL:     defaultOpenCodeURL,
 		CommandCodeBase: defaultCommandCodeBase,
 		OpenDesignBase:  defaultOpenDesignBase,

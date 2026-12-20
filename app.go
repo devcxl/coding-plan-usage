@@ -11,6 +11,7 @@ import (
 	"math"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -26,20 +27,33 @@ type app struct {
 	loading   *ui.Signal[bool]
 	now       *ui.Signal[time.Time]
 	startKey  *ui.Signal[int]
+	collapsed map[string]*ui.Signal[bool]
+	loginOpen *ui.Signal[bool]
+	login     *ui.Signal[*odLoginState]
 
 	interval time.Duration
 	client   *UsageClient
 	cfg      func() Config
 	fetch    func(context.Context, Config) []ProviderStatus
 
-	autoStart   bool
-	ctx         *ui.Context
-	cancelAuto  func()
-	cancelClock func()
-	closed      bool
+	autoStart    bool
+	ctx          *ui.Context
+	cancelAuto   func()
+	cancelClock  func()
+	cancelFetch  context.CancelFunc
+	pendingAgain bool
+	closed       bool
+	closedCh     chan struct{}
+	closeOnce    sync.Once
+	statePath    string
+	accountsPath string
+	loginCancel  context.CancelFunc
 
-	tray *mygo.Tray
-	win  *mygo.Window
+	tray             *mygo.Tray
+	win              *mygo.Window
+	lastTip          string
+	lastIcon         []byte
+	lastIconTemplate bool
 }
 
 func newApp() *app {
@@ -51,12 +65,17 @@ func newApp() *app {
 		loading:   ui.NewSignal(false),
 		now:       ui.NewSignal(time.Now()),
 		startKey:  ui.NewSignal(1),
+		collapsed: make(map[string]*ui.Signal[bool], len(providerDefs)),
+		loginOpen: ui.NewSignal(false),
+		login:     ui.NewSignal[*odLoginState](nil),
 		interval:  300 * time.Second,
 		client:    client,
 		cfg:       systemCredentialConfig,
+		closedCh:  make(chan struct{}),
 	}
 	for _, def := range providerDefs {
 		a.status[def.ID] = ui.NewSignal(&ProviderStatus{ID: def.ID, Name: def.Name})
+		a.collapsed[def.ID] = ui.NewSignal(false)
 	}
 	a.fetch = func(ctx context.Context, cfg Config) []ProviderStatus {
 		return client.Fetch(ctx, cfg)
@@ -64,34 +83,37 @@ func newApp() *app {
 	return a
 }
 
-// reloadConfig picks up edited config/credential files and updates the
-// refresh interval. It runs on the main thread.
-func (a *app) reloadConfig() Config {
-	cfg := a.cfg()
-	if cfg.refreshInterval() != a.interval {
-		a.interval = cfg.refreshInterval()
-		if a.ctx != nil {
-			a.scheduleAuto()
-		}
-	}
-	return cfg
-}
-
 // Refresh starts a background fetch. It must be called on the main thread.
+// Config and credential files are read inside the goroutine too, so slow
+// files or slow networks never block the window.
 func (a *app) Refresh() {
-	if a.ctx == nil || a.closed || a.loading.Peek() {
+	if a.ctx == nil || a.closed {
+		return
+	}
+	if a.loading.Peek() {
+		a.pendingAgain = true
 		return
 	}
 	c := a.ctx
-	cfg := a.reloadConfig()
 	a.loading.Set(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	a.cancelFetch = cancel
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
+		cfg := a.cfg()
 		results := a.fetch(ctx, cfg)
+		select {
+		case <-a.closedCh:
+			return
+		default:
+		}
 		c.Post(func() {
 			if a.closed {
 				return
+			}
+			if iv := cfg.refreshInterval(); iv != a.interval {
+				a.interval = iv
+				a.scheduleAuto()
 			}
 			a.apply(results, time.Now())
 		})
@@ -110,6 +132,10 @@ func (a *app) apply(results []ProviderStatus, at time.Time) {
 	a.now.Set(at)
 	a.loading.Set(false)
 	a.updateTray()
+	if a.pendingAgain {
+		a.pendingAgain = false
+		a.Refresh()
+	}
 }
 
 func (a *app) orderedStatuses() []ProviderStatus {
@@ -141,8 +167,8 @@ func (a *app) scheduleAuto() {
 		a.cancelAuto()
 	}
 	a.cancelAuto = a.ctx.After(a.interval, func() {
-		a.Refresh()
 		a.scheduleAuto()
+		a.Refresh()
 	})
 }
 
@@ -161,6 +187,12 @@ func (a *app) scheduleClock() {
 
 func (a *app) stopTimers() {
 	a.closed = true
+	a.closeOnce.Do(func() { close(a.closedCh) })
+	a.cancelLogin()
+	if a.cancelFetch != nil {
+		a.cancelFetch()
+		a.cancelFetch = nil
+	}
 	if a.cancelAuto != nil {
 		a.cancelAuto()
 		a.cancelAuto = nil
@@ -360,8 +392,47 @@ func (a *app) updateTray() {
 		return
 	}
 	statuses := a.orderedStatuses()
-	a.tray.SetToolTip(tooltipText(statuses))
-	a.tray.SetIcon(drawTrayIcon(statuses, runtime.GOOS == "darwin"), runtime.GOOS == "darwin")
+	if tip := tooltipText(statuses); tip != a.lastTip {
+		a.tray.SetToolTip(tip)
+		a.lastTip = tip
+	}
+	template := runtime.GOOS == "darwin"
+	icon := drawTrayIcon(statuses, template)
+	if !bytes.Equal(icon, a.lastIcon) || template != a.lastIconTemplate {
+		a.tray.SetIcon(icon, template)
+		a.lastIcon = icon
+		a.lastIconTemplate = template
+	}
+}
+
+// enablePersistence remembers which provider cards are collapsed in path's
+// ui-state.json. Tests leave the path empty to avoid touching user files.
+func (a *app) enablePersistence(path string) {
+	a.statePath = path
+	for id, collapsed := range loadSavedUIState(path) {
+		if sig, ok := a.collapsed[id]; ok {
+			sig.Set(collapsed)
+		}
+	}
+}
+
+// toggleCollapsed flips one provider card and saves the state.
+func (a *app) toggleCollapsed(id string) {
+	sig := a.collapsed[id]
+	if sig == nil {
+		return
+	}
+	sig.Update(func(v bool) bool { return !v })
+	if a.statePath == "" {
+		return
+	}
+	saved := make(map[string]bool, len(a.providers))
+	for _, def := range a.providers {
+		if a.collapsed[def.ID].Peek() {
+			saved[def.ID] = true
+		}
+	}
+	_ = saveUIState(a.statePath, saved)
 }
 
 // ---- real app setup --------------------------------------------------------
@@ -373,9 +444,9 @@ func (a *app) ready() {
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:     "Coding Plan Usage",
 		Width:     440,
-		Height:    680,
+		Height:    720,
 		MinWidth:  360,
-		MinHeight: 420,
+		MinHeight: 460,
 		StateKey:  "main",
 		Content:   ui.View(a.view),
 	})

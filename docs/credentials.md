@@ -2,9 +2,9 @@
 
 Coding Plan Usage 支持为 **OpenCode Go、OpenDesign、Command Code** 各配置多个账号。凭据来源规则：
 
-1. **应用配置文件**（推荐）：每个供应商是账号数组，可以列任意多个账号，用 `name` 区分。
+1. **应用配置文件与应用内登录**：`~/.config/coding-plan-usage/config.json`（手写）和 `accounts.json`（应用内登录自动保存），每个供应商是账号数组，用 `name` 区分。
 2. **环境变量**：作为额外账号加入；与其他账号相同的 Key 自动去重。适合临时测试或只用一个账号。
-3. **各工具自己的本机登录文件**：当配置文件里该供应商没有任何有效账号时才自动读取（只读，不修改原文件）；可能一次发现多个账号，例如 OpenCode 的多个 auth 条目或 `~/.amr/config.json` 的多个 profile。
+3. **各工具自己的本机登录文件**：只读，不修改原文件。OpenCode Go / Command Code 在应用没有配置任何账号时自动读取；OpenDesign 的 `~/.amr/config.json` profiles 始终与配置合并（按 control key 去重）。
 
 多家供应商、多个账号可以混用不同来源。
 
@@ -161,7 +161,19 @@ curl -sS https://opencode.ai/zen/go/v1/usage \
 
 > 注意：**不能**用 `sk-amr-...` 这类 runtime key 查询额度。Runtime key 只用于模型调用，`amr-api` 控制面不接受它。如果你在 magpie 插件里用 API Key 方式登录，是读不到 Design Plan 额度的，需要账号登录的 control key。
 
-### 方式 A：应用配置文件（多账号 / 多工作区）
+### 方式 A：应用内一键登录（推荐，无需脚本）
+
+在应用里展开 OpenDesign 卡片，点击 **「＋ 登录 OpenDesign 账号」**：
+
+1. 应用会向 OpenDesign 申请设备授权，并自动在浏览器打开授权页面（同时显示确认码）。
+2. 在浏览器里确认后，应用自动拿到 `controlKey`（`vela_ctrl_...`）和账号邮箱。
+3. 账号自动保存到 `~/.config/coding-plan-usage/accounts.json`，界面立即刷新，新账号出现在 OpenDesign 卡片里。
+
+每个账号点一次即可；如果浏览器没有自动打开，弹窗里有「在浏览器中打开」和「复制链接」按钮。想登录另一个账号时，直接再点一次按钮，在浏览器里切换到对应账号确认即可。登录过程不需要手动接触 `vela_ctrl_...`。
+
+> 应用内登录只保存 `controlKey`，不会保存或展示 `runtimeKey`；配置文件权限为 600。
+
+### 方式 B：应用配置文件（多账号 / 多工作区）
 
 ```json
 {
@@ -175,7 +187,7 @@ curl -sS https://opencode.ai/zen/go/v1/usage \
 
 同一个 controlKey 可以配合不同 `workspaceId` 写多条，分别查看不同工作区的额度。
 
-### 方式 B：环境变量（追加一个账号）
+### 方式 C：环境变量（追加一个账号）
 
 ```sh
 export OPENDESIGN_CONTROL_KEY="vela_ctrl_..."
@@ -184,7 +196,7 @@ export OPENDESIGN_WORKSPACE_ID="..."   # 可选，只给这一个环境变量账
 
 如果只设置了 `OPENDESIGN_WORKSPACE_ID` 而没有设置 `OPENDESIGN_CONTROL_KEY`，它会应用到当前第一个 OpenDesign 账号（若该账号还没指定 `workspaceId`）。
 
-### 方式 C：复用 OpenDesign 桌面端登录（自动读取）
+### 方式 D：复用 OpenDesign 桌面端登录（自动读取）
 
 先登录 OpenDesign 桌面端，确认本机存在：
 
@@ -207,13 +219,17 @@ export OPENDESIGN_WORKSPACE_ID="..."   # 可选，只给这一个环境变量账
 }
 ```
 
-当 `opendesign` 配置数组为空时，本应用只读该文件的**所有 profiles**：`prod` 排在最前，其余按名字排序；每个 profile 的有 `controlKey` 就作为一个账号。账号名优先取 `user.email`；`workspaceId` 依次尝试 `workspaceId`、`activeWorkspaceId`、`workspace.id`。相同 controlKey 只保留一次。
+本应用只读该文件的**所有 profiles**：`prod` 排在最前，其余按名字排序；每个 profile 有 `controlKey` 就作为一个账号。账号名优先取 `user.email`；`workspaceId` 依次尝试 `workspaceId`、`activeWorkspaceId`、`workspace.id`。
+
+OpenDesign 账号始终**合并**：`config.json` + 应用内登录保存的 `accounts.json` + 桌面端 `~/.amr/config.json` 的 profiles，按 control key 去重（显式配置/应用内登录的账号优先）。因此应用内登录新账号不会丢掉桌面端已有的账号。
+
+另外，设备授权返回里还有一个 `runtimeKey`（`sk-amr-...`），它只用于模型推理，**不能**查询 Design Plan 额度；本应用只使用 `controlKey`（`vela_ctrl_...`）。
 
 ### 怎么获取 controlKey
 
-三种方式任选：
+优先用上面的**应用内一键登录**。其他方式：
 
-1. **登录 OpenDesign 桌面端**（最简单）：桌面端登录后会把机器绑定的凭据写到 `~/.amr/config.json`，直接读取：
+1. **登录 OpenDesign 桌面端**：桌面端登录后会把机器绑定的凭据写到 `~/.amr/config.json`，应用自动读取：
 
    ```sh
    jq -r '.profiles.prod.controlKey' ~/.amr/config.json
@@ -223,7 +239,7 @@ export OPENDESIGN_WORKSPACE_ID="..."   # 可选，只给这一个环境变量账
 
 2. **运行 `vela login`**（OpenDesign CLI）：它走的是设备授权流程，在打开的页面批准即可。如果登录后没有生成 `~/.amr/config.json`，使用第 3 种方式。
 
-3. **手动设备授权（不依赖桌面端，支持任意多个账号）**：本仓库自带脚本，走的就是 `vela login` / magpie 插件同款接口（`POST /api/v1/cli/device-authorizations` → 浏览器批准 → 轮询 token，返回 `controlKey` 和 `runtimeKey`）：
+3. **命令行设备授权（可选，调试/无图形界面时）**：本仓库自带脚本，走的就是应用内登录 / `vela login` / magpie 插件同款接口（`POST /api/v1/cli/device-authorizations` → 浏览器批准 → 轮询 token，返回 `controlKey` 和 `runtimeKey`）：
 
    ```sh
    ./scripts/opendesign-control-key.sh

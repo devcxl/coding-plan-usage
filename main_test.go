@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"image/png"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -88,7 +89,7 @@ func TestDashboardErrorAndUnconfigured(t *testing.T) {
 		{ID: "commandcode", Name: "Command Code", Accounts: []AccountStatus{{Plan: "Pro", Warning: "部分数据读取失败", Balance: "$4.00"}}},
 	}, at)
 	tt := ui.NewTester(a.view, 440, 680)
-	for _, want := range []string{"未配置 API Key", "OpenDesign 登录已失效", "部分数据读取失败", "$4.00"} {
+	for _, want := range []string{"未配置 API Key", "OpenDesign 登录已失效", "部分数据读取失败", "$4.00", "异常"} {
 		if !tt.HasText(want) {
 			t.Errorf("missing text %q in %q", want, tt.Texts())
 		}
@@ -193,5 +194,54 @@ func TestDashboardMultipleAccounts(t *testing.T) {
 	tip := tooltipText(a.orderedStatuses())
 	if !strings.Contains(tip, "OpenCode Go 81%") || !strings.Contains(tip, "OpenDesign 75%") || !strings.Contains(tip, "Command Code 10%") {
 		t.Errorf("tooltip = %q", tip)
+	}
+}
+
+func TestCollapseProviderAndPersist(t *testing.T) {
+	a := newApp()
+	a.cfg = func() Config { return Config{RefreshSeconds: 300} }
+	at := time.Unix(1_000_000, 0)
+	a.apply(sampleStatuses(at), at)
+	statePath := filepath.Join(t.TempDir(), "ui-state.json")
+	a.enablePersistence(statePath)
+
+	tt := ui.NewTester(a.view, 440, 900)
+	if err := tt.Click("OpenCode Go"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.collapsed["opencode"].Peek() {
+		t.Fatal("opencode should be collapsed after clicking its header")
+	}
+	if tt.HasText("32%") || tt.HasText("2 小时 30 分钟后重置") {
+		t.Errorf("collapsed card still shows its window rows: %q", tt.Texts())
+	}
+	// The header summary and the other cards stay visible.
+	if !tt.HasText("45.5%") || !tt.HasText("OpenDesign") || !tt.HasText("$1.00 / $5.00") {
+		t.Errorf("collapsed card hid too much: %q", tt.Texts())
+	}
+	saved := loadSavedUIState(statePath)
+	if !saved["opencode"] || saved["opendesign"] {
+		t.Errorf("saved state = %+v", saved)
+	}
+
+	// A new app restores the collapsed card from disk.
+	a2 := newApp()
+	a2.enablePersistence(statePath)
+	if !a2.collapsed["opencode"].Peek() || a2.collapsed["opendesign"].Peek() {
+		t.Errorf("restored state = opencode:%v opendesign:%v", a2.collapsed["opencode"].Peek(), a2.collapsed["opendesign"].Peek())
+	}
+
+	// Clicking the header again expands it.
+	if err := tt.Click("OpenCode Go"); err != nil {
+		t.Fatal(err)
+	}
+	if a.collapsed["opencode"].Peek() || !tt.HasText("32%") {
+		t.Errorf("card did not expand again: %q", tt.Texts())
+	}
+	if loadSavedUIState(statePath)["opencode"] {
+		t.Error("expanded state was not persisted")
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
 	}
 }

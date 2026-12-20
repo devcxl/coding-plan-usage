@@ -77,8 +77,13 @@ func TestLoadConfigLegacyObjectAndAutoDetect(t *testing.T) {
 	if len(cfg.OpenCodeAccounts) != 1 || cfg.OpenCodeAccounts[0].APIKey != "oc-config" {
 		t.Errorf("opencode accounts = %+v", cfg.OpenCodeAccounts)
 	}
-	if len(cfg.OpenDesignAccounts) != 1 || cfg.OpenDesignAccounts[0].ControlKey != "vela_ctrl_config" || cfg.OpenDesignAccounts[0].WorkspaceID != "ws-config" {
+	// OpenDesign config accounts and desktop-app profiles merge; the
+	// configured account comes first.
+	if len(cfg.OpenDesignAccounts) != 2 || cfg.OpenDesignAccounts[0].ControlKey != "vela_ctrl_config" || cfg.OpenDesignAccounts[0].WorkspaceID != "ws-config" {
 		t.Errorf("opendesign accounts = %+v", cfg.OpenDesignAccounts)
+	}
+	if cfg.OpenDesignAccounts[1].ControlKey != "vela_ctrl_amr" || cfg.OpenDesignAccounts[1].Name != "a@b.c" {
+		t.Errorf("auto opendesign account = %+v", cfg.OpenDesignAccounts[1])
 	}
 	if len(cfg.CommandCodeAccounts) != 1 || cfg.CommandCodeAccounts[0].APIKey != "cc-auth" {
 		t.Errorf("commandcode accounts = %+v", cfg.CommandCodeAccounts)
@@ -181,5 +186,35 @@ func TestBadConfigFileFallsBack(t *testing.T) {
 	cfg := loadCredentialConfig(home, configDir, filepath.Join(home, "data"), func(string) string { return "" })
 	if len(cfg.CommandCodeAccounts) != 1 || cfg.CommandCodeAccounts[0].APIKey != "cc-auth" {
 		t.Errorf("fallback accounts = %+v", cfg.CommandCodeAccounts)
+	}
+}
+
+func TestManagedOpenDesignAccountsMergeAndDedupe(t *testing.T) {
+	home := t.TempDir()
+	configDir := filepath.Join(home, ".config")
+	dataDir := filepath.Join(home, ".local", "share")
+	accountsPath := managedAccountsPath(configDir)
+	if err := addManagedOpenDesignAccount(accountsPath, OpenDesignAccount{Name: "new@example.com", ControlKey: "vela_ctrl_new"}); err != nil {
+		t.Fatal(err)
+	}
+	// Adding the same control key updates its name instead of duplicating.
+	if err := addManagedOpenDesignAccount(accountsPath, OpenDesignAccount{Name: "renamed@example.com", ControlKey: "vela_ctrl_new"}); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(home, ".amr", "config.json"), `{
+		"profiles": {
+			"prod": {"controlKey": "vela_ctrl_amr", "user": {"email": "amr@example.com"}},
+			"dup": {"controlKey": "vela_ctrl_new", "user": {"email": "dup@example.com"}}
+		}
+	}`)
+	cfg := loadCredentialConfig(home, configDir, dataDir, func(string) string { return "" })
+	if len(cfg.OpenDesignAccounts) != 2 {
+		t.Fatalf("opendesign accounts = %+v", cfg.OpenDesignAccounts)
+	}
+	if cfg.OpenDesignAccounts[0].ControlKey != "vela_ctrl_new" || cfg.OpenDesignAccounts[0].Name != "renamed@example.com" {
+		t.Errorf("first account = %+v", cfg.OpenDesignAccounts[0])
+	}
+	if cfg.OpenDesignAccounts[1].ControlKey != "vela_ctrl_amr" || cfg.OpenDesignAccounts[1].Name != "amr@example.com" {
+		t.Errorf("second account = %+v", cfg.OpenDesignAccounts[1])
 	}
 }
