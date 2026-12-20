@@ -58,9 +58,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS, os: macos-latest, platform: "darwin/universal" }
-          - { name: Windows, os: ubuntu-latest, platform: "windows/amd64,windows/arm64" }
-          - { name: Linux, os: ubuntu-latest, platform: "linux/amd64,linux/arm64" }
+          - name: macOS
+            os: macos-latest
+            platform: "darwin/universal"
+            assets: "build/*/*.dmg"
+          - name: Windows
+            os: ubuntu-latest
+            platform: "windows/amd64,windows/arm64"
+            assets: "build/*/*-setup-*.exe"
+          - name: Linux
+            os: ubuntu-latest
+            platform: "linux/amd64,linux/arm64"
+            # install.sh is identical for both Linux targets, so upload it
+            # once (release assets share one namespace).
+            assets: "build/*/*.deb build/*/*.rpm build/*/*.tar.gz build/linux-amd64/install.sh"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -77,17 +88,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          # install.sh is architecture-independent and identical for both
-          # Linux targets, so upload it from one directory only (release
-          # assets share one namespace).
-          files=(
-            build/*/*.dmg
-            build/*/*-setup-*.exe
-            build/*/*.deb
-            build/*/*.rpm
-            build/*/*.tar.gz
-            build/linux-amd64/install.sh
-          )
+          files=(${{ matrix.assets }})
           if [ ${#files[@]} -eq 0 ]; then
             echo "no release files were built" >&2
             exit 1
