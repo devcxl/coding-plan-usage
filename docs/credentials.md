@@ -209,6 +209,42 @@ export OPENDESIGN_WORKSPACE_ID="..."   # 可选，只给这一个环境变量账
 
 当 `opendesign` 配置数组为空时，本应用只读该文件的**所有 profiles**：`prod` 排在最前，其余按名字排序；每个 profile 的有 `controlKey` 就作为一个账号。账号名优先取 `user.email`；`workspaceId` 依次尝试 `workspaceId`、`activeWorkspaceId`、`workspace.id`。相同 controlKey 只保留一次。
 
+### 怎么获取 controlKey
+
+三种方式任选：
+
+1. **登录 OpenDesign 桌面端**（最简单）：桌面端登录后会把机器绑定的凭据写到 `~/.amr/config.json`，直接读取：
+
+   ```sh
+   jq -r '.profiles.prod.controlKey' ~/.amr/config.json
+   ```
+
+   本应用会自动读取这里的 `controlKey`。如果是另一个 OpenDesign 账号，需要切换到该账号重新登录桌面端，或使用下面两种方式。
+
+2. **运行 `vela login`**（OpenDesign CLI）：它走的是设备授权流程，在打开的页面批准即可。如果登录后没有生成 `~/.amr/config.json`，使用第 3 种方式。
+
+3. **手动设备授权（不依赖桌面端，支持任意多个账号）**：本仓库自带脚本，走的就是 `vela login` / magpie 插件同款接口（`POST /api/v1/cli/device-authorizations` → 浏览器批准 → 轮询 token，返回 `controlKey` 和 `runtimeKey`）：
+
+   ```sh
+   ./scripts/opendesign-control-key.sh
+   ```
+
+   脚本会打印授权页面地址（`open-design.ai/cloud/cli/activate?...`）和确认码；在浏览器确认后，终端输出 `controlKey=vela_ctrl_...` 和可选 `workspaceId=...`。只需要 `curl` 和 `jq`。每个 OpenDesign 账号分别跑一次，就能拿到各自的 `controlKey`。
+
+   如果已经用 magpie 插件登录过 opendesign，也可以从 magpie 的登录存储（`plugin-auth.json` 中的 `control` 字段）里找 `vela_ctrl_...`，或者直接再跑一次上面的脚本。
+
+拿到后填入 `~/.config/coding-plan-usage/config.json`：
+
+```json
+{
+  "opendesign": [
+    { "name": "账号 A", "controlKey": "vela_ctrl_...", "workspaceId": "" }
+  ]
+}
+```
+
+> 注意区分：设备授权返回里还有一个 `runtimeKey`（`sk-amr-...`），它只用于模型推理，**不能**查询 Design Plan 额度。只取 `controlKey`（`vela_ctrl_...`）。
+
 ### 怎么获取 workspaceId
 
 普通单工作区账号可以不填，应用会自动调用 `/api/v1/workspaces/current` 取当前工作区。多工作区账号可以用 control key 查询：
