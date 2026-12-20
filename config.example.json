@@ -1,0 +1,15 @@
+{
+  "refreshSeconds": 300,
+  "opencode": [
+    { "name": "个人", "apiKey": "" },
+    { "name": "工作", "apiKey": "" }
+  ],
+  "opendesign": [
+    { "name": "个人", "controlKey": "", "workspaceId": "" },
+    { "name": "工作", "controlKey": "", "workspaceId": "" }
+  ],
+  "commandcode": [
+    { "name": "主号", "apiKey": "" },
+    { "name": "小号", "apiKey": "" }
+  ]
+}
