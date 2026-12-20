@@ -1,3 +1,6 @@
+[![CI](https://github.com/devcxl/coding-plan-usage/actions/workflows/ci.yml/badge.svg)](https://github.com/devcxl/coding-plan-usage/actions/workflows/ci.yml)
+[![Release](https://github.com/devcxl/coding-plan-usage/actions/workflows/release.yml/badge.svg)](https://github.com/devcxl/coding-plan-usage/actions/workflows/release.yml)
+
 # Coding Plan Usage
 
 一个用 [MyGo 1.0](https://github.com/egoist/mygo) 原生 UI 写的托盘仪表盘，集中查看三家 Coding Plan 的订阅用量：
