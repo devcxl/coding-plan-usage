@@ -77,13 +77,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
+          # install.sh is architecture-independent and identical for both
+          # Linux targets, so upload it from one directory only (release
+          # assets share one namespace).
           files=(
             build/*/*.dmg
             build/*/*-setup-*.exe
             build/*/*.deb
             build/*/*.rpm
             build/*/*.tar.gz
-            build/*/install.sh
+            build/linux-amd64/install.sh
           )
           if [ ${#files[@]} -eq 0 ]; then
             echo "no release files were built" >&2
