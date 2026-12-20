@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Unit and native UI tests
+        run: go test ./...
+      - name: Race tests
+        run: go test -race ./...
+      - name: Native UI vet
+        run: go tool mygo vet .
+
+  build:
+    name: Build (linux/amd64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build packages
+        run: go tool mygo build -platform linux/amd64
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: coding-plan-usage-linux-amd64
+          if-no-files-found: error
+          path: |
+            build/linux-amd64/*.deb
+            build/linux-amd64/*.rpm
+            build/linux-amd64/*.tar.gz
+            build/linux-amd64/install.sh
+            build/linux-amd64/PKGBUILD
