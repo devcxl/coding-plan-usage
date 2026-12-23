@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devcxl/coding-plan-usage/internal/config"
+	"github.com/devcxl/coding-plan-usage/internal/model"
+	"github.com/devcxl/coding-plan-usage/internal/providers"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -45,10 +48,12 @@ func TestOpenDesignDeviceAuthFlowAndDialog(t *testing.T) {
 	defer srv.Close()
 
 	a := newApp()
-	a.cfg = func() Config { return Config{RefreshSeconds: 300} }
-	a.fetch = func(context.Context, Config) []ProviderStatus { return sampleStatuses(time.Unix(1_000_000, 0)) }
-	a.client = &UsageClient{HTTP: srv.Client(), OpenDesignBase: srv.URL}
-	accountsPath := managedAccountsPath(t.TempDir())
+	a.cfg = func() model.Config { return model.Config{RefreshSeconds: 300} }
+	a.fetch = func(context.Context, model.Config) []model.ProviderStatus {
+		return sampleStatuses(time.Unix(1_000_000, 0))
+	}
+	a.client = &providers.UsageClient{HTTP: srv.Client(), OpenDesignBase: srv.URL}
+	accountsPath := config.ManagedAccountsPath(t.TempDir())
 	a.accountsPath = accountsPath
 
 	tt := ui.NewTester(a.view, 440, 900)
@@ -81,7 +86,7 @@ func TestOpenDesignDeviceAuthFlowAndDialog(t *testing.T) {
 		t.Errorf("opened URLs = %v", opened)
 	}
 	// The account was saved to accounts.json.
-	mf := readManagedAccounts(accountsPath)
+	mf := config.ReadManagedAccounts(accountsPath)
 	if len(mf.OpenDesign) != 1 || mf.OpenDesign[0].ControlKey != "vela_ctrl_new" || mf.OpenDesign[0].Name != "new@example.com" {
 		t.Errorf("saved accounts = %+v", mf.OpenDesign)
 	}
@@ -102,9 +107,11 @@ func TestOpenDesignLoginErrorDialog(t *testing.T) {
 	defer srv.Close()
 
 	a := newApp()
-	a.cfg = func() Config { return Config{RefreshSeconds: 300} }
-	a.fetch = func(context.Context, Config) []ProviderStatus { return sampleStatuses(time.Unix(1_000_000, 0)) }
-	a.client = &UsageClient{HTTP: srv.Client(), OpenDesignBase: srv.URL}
+	a.cfg = func() model.Config { return model.Config{RefreshSeconds: 300} }
+	a.fetch = func(context.Context, model.Config) []model.ProviderStatus {
+		return sampleStatuses(time.Unix(1_000_000, 0))
+	}
+	a.client = &providers.UsageClient{HTTP: srv.Client(), OpenDesignBase: srv.URL}
 	tt := ui.NewTester(a.view, 440, 900)
 	a.startOpenDesignLogin()
 
@@ -158,7 +165,7 @@ func TestOpenDesignDeviceAuthStartAndTransientPoll(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := &UsageClient{HTTP: srv.Client(), OpenDesignBase: srv.URL}
+	c := &providers.UsageClient{HTTP: srv.Client(), OpenDesignBase: srv.URL}
 	auth, err := c.StartOpenDesignDeviceAuth(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -170,7 +177,7 @@ func TestOpenDesignDeviceAuthStartAndTransientPoll(t *testing.T) {
 		t.Fatal("transient HTTP 502 should be a (retryable) error")
 	}
 	_, err = c.PollOpenDesignDeviceAuth(context.Background(), "d", "s")
-	var term *odLoginTerminalError
+	var term *providers.LoginTerminalError
 	if err == nil || !strings.Contains(err.Error(), "过期或被拒绝") {
 		t.Errorf("denied poll err = %v", err)
 	}

@@ -9,16 +9,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devcxl/coding-plan-usage/internal/config"
+	"github.com/devcxl/coding-plan-usage/internal/model"
 	"github.com/egoist/mygo/ui"
 )
 
-func sampleStatuses(at time.Time) []ProviderStatus {
-	return []ProviderStatus{
+func sampleStatuses(at time.Time) []model.ProviderStatus {
+	return []model.ProviderStatus{
 		{
 			ID: "opencode", Name: "OpenCode Go",
-			Accounts: []AccountStatus{{
+			Accounts: []model.AccountStatus{{
 				Plan: "Go",
-				Windows: []WindowUsage{
+				Windows: []model.WindowUsage{
 					{Name: "5 小时", UsedPercent: 32, ResetsAt: at.Add(2*time.Hour + 30*time.Minute)},
 					{Name: "每周", UsedPercent: 45.5, ResetsAt: at.Add(50 * time.Hour)},
 					{Name: "每月", UsedPercent: 12},
@@ -27,9 +29,9 @@ func sampleStatuses(at time.Time) []ProviderStatus {
 		},
 		{
 			ID: "opendesign", Name: "OpenDesign",
-			Accounts: []AccountStatus{{
+			Accounts: []model.AccountStatus{{
 				Plan: "Design Plan Pro", Balance: "$12.50",
-				Windows: []WindowUsage{
+				Windows: []model.WindowUsage{
 					{Name: "5 小时", UsedPercent: 20, Display: "$1.00 / $5.00", ResetsAt: at.Add(4 * time.Hour)},
 					{Name: "7 天", UsedPercent: 50, Display: "$15.00 / $30.00"},
 				},
@@ -37,9 +39,9 @@ func sampleStatuses(at time.Time) []ProviderStatus {
 		},
 		{
 			ID: "commandcode", Name: "Command Code",
-			Accounts: []AccountStatus{{
+			Accounts: []model.AccountStatus{{
 				Plan: "GOAT",
-				Windows: []WindowUsage{
+				Windows: []model.WindowUsage{
 					{Name: "5 小时", UsedPercent: 14.3},
 					{Name: "Credits", UsedPercent: 0.3, Display: "0.20 / 70 credits"},
 				},
@@ -50,7 +52,7 @@ func sampleStatuses(at time.Time) []ProviderStatus {
 
 func TestDashboardView(t *testing.T) {
 	a := newApp()
-	a.cfg = func() Config { return Config{RefreshSeconds: 300} }
+	a.cfg = func() model.Config { return model.Config{RefreshSeconds: 300} }
 	at := time.Unix(1_000_000, 0)
 	a.apply(sampleStatuses(at), at)
 
@@ -83,10 +85,10 @@ func TestDashboardView(t *testing.T) {
 func TestDashboardErrorAndUnconfigured(t *testing.T) {
 	a := newApp()
 	at := time.Unix(1_000_000, 0)
-	a.apply([]ProviderStatus{
-		{ID: "opencode", Name: "OpenCode Go", Accounts: []AccountStatus{{NotConfigured: true, Hint: "未配置 API Key"}}},
-		{ID: "opendesign", Name: "OpenDesign", Accounts: []AccountStatus{{Error: "OpenDesign 登录已失效，请重新登录 (HTTP 401)"}}},
-		{ID: "commandcode", Name: "Command Code", Accounts: []AccountStatus{{Plan: "Pro", Warning: "部分数据读取失败", Balance: "$4.00"}}},
+	a.apply([]model.ProviderStatus{
+		{ID: "opencode", Name: "OpenCode Go", Accounts: []model.AccountStatus{{NotConfigured: true, Hint: "未配置 API Key"}}},
+		{ID: "opendesign", Name: "OpenDesign", Accounts: []model.AccountStatus{{Error: "OpenDesign 登录已失效，请重新登录 (HTTP 401)"}}},
+		{ID: "commandcode", Name: "Command Code", Accounts: []model.AccountStatus{{Plan: "Pro", Warning: "部分数据读取失败", Balance: "$4.00"}}},
 	}, at)
 	tt := ui.NewTester(a.view, 440, 680)
 	for _, want := range []string{"未配置 API Key", "OpenDesign 登录已失效", "部分数据读取失败", "$4.00", "异常"} {
@@ -101,7 +103,7 @@ func TestDashboardErrorAndUnconfigured(t *testing.T) {
 
 func TestRefreshButtonLoadsNewData(t *testing.T) {
 	a := newApp()
-	a.cfg = func() Config { return Config{RefreshSeconds: 300} }
+	a.cfg = func() model.Config { return model.Config{RefreshSeconds: 300} }
 	at := time.Unix(1_000_000, 0)
 	initial := sampleStatuses(at)
 	a.apply(initial, at)
@@ -109,7 +111,7 @@ func TestRefreshButtonLoadsNewData(t *testing.T) {
 	updated := sampleStatuses(at)
 	updated[0].Accounts[0].Windows[0].UsedPercent = 77
 	done := make(chan struct{})
-	a.fetch = func(context.Context, Config) []ProviderStatus {
+	a.fetch = func(context.Context, model.Config) []model.ProviderStatus {
 		close(done)
 		return updated
 	}
@@ -134,7 +136,7 @@ func TestRefreshButtonLoadsNewData(t *testing.T) {
 func TestTooltipAndTrayIcon(t *testing.T) {
 	at := time.Unix(1_000_000, 0)
 	statuses := sampleStatuses(at)
-	statuses[1].Accounts[0] = AccountStatus{Error: "boom"}
+	statuses[1].Accounts[0] = model.AccountStatus{Error: "boom"}
 	tip := tooltipText(statuses)
 	if !strings.Contains(tip, "OpenCode Go 45.5%") || !strings.Contains(tip, "Command Code 14.3%") || !strings.Contains(tip, "OpenDesign —") {
 		t.Errorf("tooltip = %q", tip)
@@ -154,25 +156,25 @@ func TestTooltipAndTrayIcon(t *testing.T) {
 func TestDashboardMultipleAccounts(t *testing.T) {
 	a := newApp()
 	at := time.Unix(1_000_000, 0)
-	a.apply([]ProviderStatus{
+	a.apply([]model.ProviderStatus{
 		{
 			ID: "opencode", Name: "OpenCode Go",
-			Accounts: []AccountStatus{
-				{Label: "个人", Plan: "Go", Windows: []WindowUsage{{Name: "5 小时", UsedPercent: 20, ResetsAt: at.Add(time.Hour)}}},
-				{Label: "工作", Plan: "Go", Windows: []WindowUsage{{Name: "5 小时", UsedPercent: 81, ResetsAt: at.Add(time.Hour)}}},
+			Accounts: []model.AccountStatus{
+				{Label: "个人", Plan: "Go", Windows: []model.WindowUsage{{Name: "5 小时", UsedPercent: 20, ResetsAt: at.Add(time.Hour)}}},
+				{Label: "工作", Plan: "Go", Windows: []model.WindowUsage{{Name: "5 小时", UsedPercent: 81, ResetsAt: at.Add(time.Hour)}}},
 			},
 		},
 		{
 			ID: "opendesign", Name: "OpenDesign",
-			Accounts: []AccountStatus{
-				{Label: "工作区 A", Plan: "Design Plan Pro", Balance: "$1.00", Windows: []WindowUsage{{Name: "5 小时", UsedPercent: 25, ResetsAt: at.Add(time.Hour)}}},
-				{Label: "工作区 B", Plan: "Design Plan Pro", Balance: "$2.00", Windows: []WindowUsage{{Name: "5 小时", UsedPercent: 75, ResetsAt: at.Add(time.Hour)}}},
+			Accounts: []model.AccountStatus{
+				{Label: "工作区 A", Plan: "Design Plan Pro", Balance: "$1.00", Windows: []model.WindowUsage{{Name: "5 小时", UsedPercent: 25, ResetsAt: at.Add(time.Hour)}}},
+				{Label: "工作区 B", Plan: "Design Plan Pro", Balance: "$2.00", Windows: []model.WindowUsage{{Name: "5 小时", UsedPercent: 75, ResetsAt: at.Add(time.Hour)}}},
 			},
 		},
 		{
 			ID: "commandcode", Name: "Command Code",
-			Accounts: []AccountStatus{
-				{Label: "主号", Plan: "GOAT", Windows: []WindowUsage{{Name: "5 小时", UsedPercent: 10, ResetsAt: at.Add(time.Hour)}}},
+			Accounts: []model.AccountStatus{
+				{Label: "主号", Plan: "GOAT", Windows: []model.WindowUsage{{Name: "5 小时", UsedPercent: 10, ResetsAt: at.Add(time.Hour)}}},
 				{Label: "小号", Plan: "Go", Error: "API Key 无效或已过期 (HTTP 401)"},
 			},
 		},
@@ -199,7 +201,7 @@ func TestDashboardMultipleAccounts(t *testing.T) {
 
 func TestCollapseProviderAndPersist(t *testing.T) {
 	a := newApp()
-	a.cfg = func() Config { return Config{RefreshSeconds: 300} }
+	a.cfg = func() model.Config { return model.Config{RefreshSeconds: 300} }
 	at := time.Unix(1_000_000, 0)
 	a.apply(sampleStatuses(at), at)
 	statePath := filepath.Join(t.TempDir(), "ui-state.json")
@@ -219,7 +221,7 @@ func TestCollapseProviderAndPersist(t *testing.T) {
 	if !tt.HasText("45.5%") || !tt.HasText("OpenDesign") || !tt.HasText("$1.00 / $5.00") {
 		t.Errorf("collapsed card hid too much: %q", tt.Texts())
 	}
-	saved := loadSavedUIState(statePath)
+	saved := config.LoadSavedUIState(statePath)
 	if !saved["opencode"] || saved["opendesign"] {
 		t.Errorf("saved state = %+v", saved)
 	}
@@ -238,7 +240,7 @@ func TestCollapseProviderAndPersist(t *testing.T) {
 	if a.collapsed["opencode"].Peek() || !tt.HasText("32%") {
 		t.Errorf("card did not expand again: %q", tt.Texts())
 	}
-	if loadSavedUIState(statePath)["opencode"] {
+	if config.LoadSavedUIState(statePath)["opencode"] {
 		t.Error("expanded state was not persisted")
 	}
 	if u := tt.Untracked(); len(u) > 0 {

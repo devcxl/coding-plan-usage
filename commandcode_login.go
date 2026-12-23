@@ -14,6 +14,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/devcxl/coding-plan-usage/internal/config"
+	"github.com/devcxl/coding-plan-usage/internal/model"
+	"github.com/devcxl/coding-plan-usage/internal/providers"
 )
 
 type ccLoginResult struct {
@@ -62,7 +66,7 @@ func newCommandCodeCallback(wantState string, resultCh chan<- ccLoginResult) *ht
 		if st == "done" {
 			_, _ = io.WriteString(w, page(true, "You're signed in", "Command Code is signed in. You can close this tab."))
 		} else {
-			_, _ = io.WriteString(w, page(false, "Sign-in didn't finish", firstNonEmpty(msg, "Start it again.")))
+			_, _ = io.WriteString(w, page(false, "Sign-in didn't finish", model.FirstNonEmpty(msg, "Start it again.")))
 		}
 	})
 	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
@@ -147,7 +151,7 @@ func newCommandCodeCallback(wantState string, resultCh chan<- ccLoginResult) *ht
 			answer(false, "Command Code sent back no key")
 			return
 		}
-		name := firstNonEmpty(str("userName"), str("userId"), "Command Code")
+		name := model.FirstNonEmpty(str("userName"), str("userId"), "Command Code")
 		setStatus("done", "")
 		select {
 		case resultCh <- ccLoginResult{APIKey: apiKey, Name: name}:
@@ -170,7 +174,7 @@ func (a *app) startCommandCodeLogin() {
 	client := a.client
 	studio := strings.TrimRight(client.CommandCodeStudio, "/")
 	if studio == "" {
-		studio = defaultCommandCodeStudio
+		studio = providers.DefaultCommandCodeStudio
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.loginCancel = cancel
@@ -238,13 +242,13 @@ func (a *app) startCommandCodeLogin() {
 				postState(&loginState{Provider: "commandcode", Status: "error", Error: res.Err})
 				return
 			}
-			acc := CommandCodeAccount{Name: res.Name, APIKey: res.APIKey}
+			acc := model.CommandCodeAccount{Name: res.Name, APIKey: res.APIKey}
 			c.Post(func() {
 				if a.closed || ctx.Err() != nil {
 					return
 				}
 				if a.accountsPath != "" {
-					if err := addManagedCommandCodeAccount(a.accountsPath, acc); err != nil {
+					if err := config.AddManagedCommandCodeAccount(a.accountsPath, acc); err != nil {
 						a.login.Set(&loginState{Provider: "commandcode", Status: "error", Error: "保存账号失败：" + err.Error()})
 						return
 					}

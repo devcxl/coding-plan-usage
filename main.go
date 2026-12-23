@@ -5,6 +5,7 @@ import (
 	"os"
 	"runtime"
 
+	"github.com/devcxl/coding-plan-usage/internal/config"
 	"github.com/egoist/mygo"
 )
 
@@ -16,8 +17,8 @@ func main() {
 		_ = os.Setenv("MYGO_GPU", "0")
 	}
 	a := newApp()
-	a.enablePersistence(systemUIStatePath())
-	a.accountsPath = systemManagedAccountsPath()
+	a.enablePersistence(config.SystemUIStatePath())
+	a.accountsPath = config.SystemManagedAccountsPath()
 	mygo.App.SetName("Coding Plan Usage")
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	mygo.App.WhenReady(a.ready)

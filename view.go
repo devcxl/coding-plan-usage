@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 
+	"github.com/devcxl/coding-plan-usage/internal/model"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -113,7 +114,7 @@ func (a *app) view() {
 
 // providerCard draws one provider's card. Its header toggles the card;
 // several accounts get a tinted box and a labelled row.
-func (a *app) providerCard(ps ProviderStatus) {
+func (a *app) providerCard(ps model.ProviderStatus) {
 	multi := len(ps.Accounts) > 1
 	brand, tint, initials := providerLook(ps.ID)
 	collapsedSig := a.collapsed[ps.ID]
@@ -148,7 +149,7 @@ func (a *app) providerCard(ps ProviderStatus) {
 				})
 				if !multi && len(ps.Accounts) == 1 {
 					acc := ps.Accounts[0]
-					if sub := firstNonEmpty(acc.Label, acc.Account); sub != "" {
+					if sub := model.FirstNonEmpty(acc.Label, acc.Account); sub != "" {
 						ui.Text(sub).Style(mutedStyle)
 					}
 				}
@@ -212,10 +213,10 @@ func (a *app) providerCard(ps ProviderStatus) {
 
 // providerSummary is the small pill in a provider's header: the highest
 // usage among its accounts, or a status when there is no usage to show.
-func (a *app) providerSummary(ps ProviderStatus) {
+func (a *app) providerSummary(ps model.ProviderStatus) {
 	text, color := "未配置", s.Palette.TextMuted
-	if pct, ok := maxUsed(ps); ok {
-		text, color = percentText(pct), usageColorToken(pct)
+	if pct, ok := model.MaxUsed(ps); ok {
+		text, color = model.PercentText(pct), usageColorToken(pct)
 	} else {
 		configured, failed := false, false
 		for _, acc := range ps.Accounts {
@@ -245,7 +246,7 @@ func (a *app) providerSummary(ps ProviderStatus) {
 }
 
 // accountBody draws one account's quota windows, balance and messages.
-func (a *app) accountBody(acc AccountStatus) {
+func (a *app) accountBody(acc model.AccountStatus) {
 	if acc.NotConfigured {
 		a.notice(acc.Hint, noticeBg, s.Palette.TextMuted)
 		return
@@ -264,7 +265,7 @@ func (a *app) accountBody(acc AccountStatus) {
 				if w.Display != "" {
 					ui.Text(w.Display).Style(mutedStyle)
 				}
-				ui.Text(percentText(w.UsedPercent)).Style(s.Of(
+				ui.Text(model.PercentText(w.UsedPercent)).Style(s.Of(
 					s.FontSize(13), s.FontWeight(s.Bold),
 					s.TextColor(usageColorToken(w.UsedPercent)),
 				))
@@ -274,7 +275,7 @@ func (a *app) accountBody(acc AccountStatus) {
 				Label(w.Name)
 			if !w.ResetsAt.IsZero() {
 				ui.Text(func() string {
-					return "↻ " + resetText(a.now.Get(), w.ResetsAt)
+					return "↻ " + model.ResetText(a.now.Get(), w.ResetsAt)
 				}).Style(mutedStyle)
 			}
 		})

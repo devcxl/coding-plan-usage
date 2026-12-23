@@ -1,9 +1,11 @@
-package main
+package config
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/devcxl/coding-plan-usage/internal/model"
 )
 
 func writeFile(t *testing.T, path, content string) {
@@ -43,7 +45,7 @@ func TestLoadConfigMultiAccounts(t *testing.T) {
 		"OPENCODE_GO_API_KEY": "oc-1", // duplicate: not added twice
 		"COMMANDCODE_API_KEY": "cc-env",
 	}
-	cfg := loadCredentialConfig(home, configDir, dataDir, func(k string) string { return env[k] })
+	cfg := LoadCredentialConfig(home, configDir, dataDir, func(k string) string { return env[k] })
 	if cfg.RefreshSeconds != 120 {
 		t.Errorf("refresh = %d", cfg.RefreshSeconds)
 	}
@@ -73,7 +75,7 @@ func TestLoadConfigLegacyObjectAndAutoDetect(t *testing.T) {
 		"profiles": {"prod": {"controlKey": "vela_ctrl_amr", "runtimeKey": "sk-amr-x", "user": {"email": "a@b.c"}}}
 	}`)
 
-	cfg := loadCredentialConfig(home, configDir, dataDir, func(string) string { return "" })
+	cfg := LoadCredentialConfig(home, configDir, dataDir, func(string) string { return "" })
 	if len(cfg.OpenCodeAccounts) != 1 || cfg.OpenCodeAccounts[0].APIKey != "oc-config" {
 		t.Errorf("opencode accounts = %+v", cfg.OpenCodeAccounts)
 	}
@@ -110,7 +112,7 @@ func TestLoadConfigAutoDetectMultipleAccounts(t *testing.T) {
 		}
 	}`)
 	env := map[string]string{"OPENDESIGN_WORKSPACE_ID": "ws-env"}
-	cfg := loadCredentialConfig(home, configDir, dataDir, func(k string) string { return env[k] })
+	cfg := LoadCredentialConfig(home, configDir, dataDir, func(k string) string { return env[k] })
 	if len(cfg.OpenCodeAccounts) != 3 {
 		t.Fatalf("opencode accounts = %+v", cfg.OpenCodeAccounts)
 	}
@@ -141,7 +143,7 @@ func TestLoadConfigEnvOnly(t *testing.T) {
 		"OPENDESIGN_CONTROL_KEY":  "vela_ctrl_env",
 		"OPENDESIGN_WORKSPACE_ID": "ws-env",
 	}
-	cfg := loadCredentialConfig(home, filepath.Join(home, ".config"), filepath.Join(home, "data"), func(k string) string { return env[k] })
+	cfg := LoadCredentialConfig(home, filepath.Join(home, ".config"), filepath.Join(home, "data"), func(k string) string { return env[k] })
 	if len(cfg.OpenCodeAccounts) != 1 || cfg.OpenCodeAccounts[0].APIKey != "oc-env" {
 		t.Errorf("opencode = %+v", cfg.OpenCodeAccounts)
 	}
@@ -157,7 +159,7 @@ func TestRefreshIntervalBounds(t *testing.T) {
 	home := t.TempDir()
 	configDir := filepath.Join(home, ".config")
 	writeFile(t, filepath.Join(configDir, "coding-plan-usage", "config.json"), `{"refreshSeconds": 1}`)
-	cfg := loadCredentialConfig(home, configDir, filepath.Join(home, "data"), func(string) string { return "" })
+	cfg := LoadCredentialConfig(home, configDir, filepath.Join(home, "data"), func(string) string { return "" })
 	if cfg.RefreshSeconds != 30 {
 		t.Errorf("clamped refresh = %d", cfg.RefreshSeconds)
 	}
@@ -166,13 +168,13 @@ func TestRefreshIntervalBounds(t *testing.T) {
 func TestConfigExampleIsValidAndEmpty(t *testing.T) {
 	home := t.TempDir()
 	path := filepath.Join(home, "config.json")
-	raw, err := os.ReadFile("config.example.json")
+	raw, err := os.ReadFile("../../config.example.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, path, string(raw))
 	env := map[string]string{"CODING_PLAN_USAGE_CONFIG": path}
-	cfg := loadCredentialConfig(home, filepath.Join(home, ".config"), filepath.Join(home, "data"), func(k string) string { return env[k] })
+	cfg := LoadCredentialConfig(home, filepath.Join(home, ".config"), filepath.Join(home, "data"), func(k string) string { return env[k] })
 	if len(cfg.OpenCodeAccounts)+len(cfg.OpenDesignAccounts)+len(cfg.CommandCodeAccounts) != 0 {
 		t.Errorf("example template should have no filled accounts: %+v", cfg)
 	}
@@ -183,7 +185,7 @@ func TestBadConfigFileFallsBack(t *testing.T) {
 	configDir := filepath.Join(home, ".config")
 	writeFile(t, filepath.Join(configDir, "coding-plan-usage", "config.json"), `{not json`)
 	writeFile(t, filepath.Join(home, ".commandcode", "auth.json"), `{"apiKey": "cc-auth"}`)
-	cfg := loadCredentialConfig(home, configDir, filepath.Join(home, "data"), func(string) string { return "" })
+	cfg := LoadCredentialConfig(home, configDir, filepath.Join(home, "data"), func(string) string { return "" })
 	if len(cfg.CommandCodeAccounts) != 1 || cfg.CommandCodeAccounts[0].APIKey != "cc-auth" {
 		t.Errorf("fallback accounts = %+v", cfg.CommandCodeAccounts)
 	}
@@ -193,12 +195,12 @@ func TestManagedOpenDesignAccountsMergeAndDedupe(t *testing.T) {
 	home := t.TempDir()
 	configDir := filepath.Join(home, ".config")
 	dataDir := filepath.Join(home, ".local", "share")
-	accountsPath := managedAccountsPath(configDir)
-	if err := addManagedOpenDesignAccount(accountsPath, OpenDesignAccount{Name: "new@example.com", ControlKey: "vela_ctrl_new"}); err != nil {
+	accountsPath := ManagedAccountsPath(configDir)
+	if err := AddManagedOpenDesignAccount(accountsPath, model.OpenDesignAccount{Name: "new@example.com", ControlKey: "vela_ctrl_new"}); err != nil {
 		t.Fatal(err)
 	}
 	// Adding the same control key updates its name instead of duplicating.
-	if err := addManagedOpenDesignAccount(accountsPath, OpenDesignAccount{Name: "renamed@example.com", ControlKey: "vela_ctrl_new"}); err != nil {
+	if err := AddManagedOpenDesignAccount(accountsPath, model.OpenDesignAccount{Name: "renamed@example.com", ControlKey: "vela_ctrl_new"}); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(home, ".amr", "config.json"), `{
@@ -207,7 +209,7 @@ func TestManagedOpenDesignAccountsMergeAndDedupe(t *testing.T) {
 			"dup": {"controlKey": "vela_ctrl_new", "user": {"email": "dup@example.com"}}
 		}
 	}`)
-	cfg := loadCredentialConfig(home, configDir, dataDir, func(string) string { return "" })
+	cfg := LoadCredentialConfig(home, configDir, dataDir, func(string) string { return "" })
 	if len(cfg.OpenDesignAccounts) != 2 {
 		t.Fatalf("opendesign accounts = %+v", cfg.OpenDesignAccounts)
 	}

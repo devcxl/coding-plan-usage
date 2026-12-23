@@ -1,4 +1,4 @@
-package main
+package providers
 
 import (
 	"context"
@@ -15,72 +15,14 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/devcxl/coding-plan-usage/internal/model"
 )
-
-// WindowUsage is one quota window of a coding plan, e.g. the 5-hour or
-// weekly window. UsedPercent is how much of it has been spent (0-100+).
-type WindowUsage struct {
-	Name        string
-	UsedPercent float64
-	Display     string
-	ResetsAt    time.Time
-}
-
-// AccountStatus is one account of a provider: its plan, quota windows and
-// any error or hint to show on its row.
-type AccountStatus struct {
-	Label         string
-	Plan          string
-	Account       string
-	Balance       string
-	Windows       []WindowUsage
-	Error         string
-	Warning       string
-	NotConfigured bool
-	Hint          string
-}
-
-// ProviderStatus is what one provider card shows: one or more accounts.
-type ProviderStatus struct {
-	ID       string
-	Name     string
-	Accounts []AccountStatus
-	Updated  time.Time
-}
-
-// OpenCodeAccount is one OpenCode Go credential.
-type OpenCodeAccount struct {
-	Name   string
-	APIKey string
-}
-
-// OpenDesignAccount is one OpenDesign account (control key + optional
-// workspace).
-type OpenDesignAccount struct {
-	Name        string
-	ControlKey  string
-	WorkspaceID string
-}
-
-// CommandCodeAccount is one Command Code credential.
-type CommandCodeAccount struct {
-	Name   string
-	APIKey string
-}
-
-// Config holds the credentials this app uses. They come from the app's
-// config file, environment variables and the tools' own sign-in files.
-type Config struct {
-	RefreshSeconds      int
-	OpenCodeAccounts    []OpenCodeAccount
-	OpenDesignAccounts  []OpenDesignAccount
-	CommandCodeAccounts []CommandCodeAccount
-}
 
 const (
 	defaultOpenCodeURL       = "https://opencode.ai/zen/go/v1/usage"
 	defaultCommandCodeBase   = "https://api.commandcode.ai"
-	defaultCommandCodeStudio = "https://commandcode.ai"
+	DefaultCommandCodeStudio = "https://commandcode.ai"
 	defaultOpenDesignBase    = "https://amr-api.open-design.ai"
 )
 
@@ -94,7 +36,7 @@ type UsageClient struct {
 	OpenDesignBase    string
 }
 
-func defaultUsageClient() *UsageClient {
+func DefaultUsageClient() *UsageClient {
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: (&net.Dialer{
@@ -110,7 +52,7 @@ func defaultUsageClient() *UsageClient {
 		HTTP:              &http.Client{Timeout: 20 * time.Second, Transport: transport},
 		OpenCodeURL:       defaultOpenCodeURL,
 		CommandCodeBase:   defaultCommandCodeBase,
-		CommandCodeStudio: defaultCommandCodeStudio,
+		CommandCodeStudio: DefaultCommandCodeStudio,
 		OpenDesignBase:    defaultOpenDesignBase,
 	}
 }
@@ -118,14 +60,14 @@ func defaultUsageClient() *UsageClient {
 // Fetch queries all three providers (and every configured account of each)
 // concurrently and returns one status per provider, in the app's fixed order
 // (OpenCode, OpenDesign, Command Code).
-func (c *UsageClient) Fetch(ctx context.Context, cfg Config) []ProviderStatus {
-	out := make([]ProviderStatus, len(providerDefs))
+func (c *UsageClient) Fetch(ctx context.Context, cfg model.Config) []model.ProviderStatus {
+	out := make([]model.ProviderStatus, len(model.ProviderDefs))
 	var wg sync.WaitGroup
-	for i, def := range providerDefs {
+	for i, def := range model.ProviderDefs {
 		wg.Add(1)
-		go func(i int, def providerDef) {
+		go func(i int, def model.ProviderDef) {
 			defer wg.Done()
-			st := ProviderStatus{ID: def.ID, Name: def.Name, Updated: time.Now()}
+			st := model.ProviderStatus{ID: def.ID, Name: def.Name, Updated: time.Now()}
 			switch def.ID {
 			case "opencode":
 				st.Accounts = fetchAllAccounts(ctx, cfg.OpenCodeAccounts, c.fetchOpenCodeAccount, openCodeNotConfigured())
@@ -145,11 +87,11 @@ func (c *UsageClient) Fetch(ctx context.Context, cfg Config) []ProviderStatus {
 // fetchAllAccounts queries every account of one provider concurrently,
 // keeping the configured order. With no accounts it returns the provider's
 // "not configured" hint row.
-func fetchAllAccounts[A any](ctx context.Context, accounts []A, fetch func(context.Context, A) AccountStatus, fallback AccountStatus) []AccountStatus {
+func fetchAllAccounts[A any](ctx context.Context, accounts []A, fetch func(context.Context, A) model.AccountStatus, fallback model.AccountStatus) []model.AccountStatus {
 	if len(accounts) == 0 {
-		return []AccountStatus{fallback}
+		return []model.AccountStatus{fallback}
 	}
-	out := make([]AccountStatus, len(accounts))
+	out := make([]model.AccountStatus, len(accounts))
 	var wg sync.WaitGroup
 	for i, acc := range accounts {
 		wg.Add(1)
@@ -164,7 +106,7 @@ func fetchAllAccounts[A any](ctx context.Context, accounts []A, fetch func(conte
 
 // assignAccountLabels names unnamed accounts when a provider has several,
 // so the user can tell them apart.
-func assignAccountLabels(accounts []AccountStatus) {
+func assignAccountLabels(accounts []model.AccountStatus) {
 	if len(accounts) < 2 {
 		return
 	}
@@ -173,17 +115,6 @@ func assignAccountLabels(accounts []AccountStatus) {
 			accounts[i].Label = fmt.Sprintf("账号 %d", i+1)
 		}
 	}
-}
-
-type providerDef struct {
-	ID   string
-	Name string
-}
-
-var providerDefs = []providerDef{
-	{ID: "opencode", Name: "OpenCode Go"},
-	{ID: "opendesign", Name: "OpenDesign"},
-	{ID: "commandcode", Name: "Command Code"},
 }
 
 // ---- shared helpers --------------------------------------------------------
@@ -373,15 +304,15 @@ func roundPercent(v float64) float64 {
 
 // ---- OpenCode Go -----------------------------------------------------------
 
-func openCodeNotConfigured() AccountStatus {
-	return AccountStatus{
+func openCodeNotConfigured() model.AccountStatus {
+	return model.AccountStatus{
 		NotConfigured: true,
 		Hint:          "未配置 API Key。在 ~/.config/coding-plan-usage/config.json 的 opencode 数组里填写 apiKey，或设置环境变量 OPENCODE_GO_API_KEY。",
 	}
 }
 
-func (c *UsageClient) fetchOpenCodeAccount(ctx context.Context, acc OpenCodeAccount) AccountStatus {
-	st := AccountStatus{Label: strings.TrimSpace(acc.Name)}
+func (c *UsageClient) fetchOpenCodeAccount(ctx context.Context, acc model.OpenCodeAccount) model.AccountStatus {
+	st := model.AccountStatus{Label: strings.TrimSpace(acc.Name)}
 	key := strings.TrimSpace(acc.APIKey)
 	if key == "" {
 		st.NotConfigured = true
@@ -423,20 +354,20 @@ func parseOpenCodeUsage(usage map[string]struct {
 	Status   string     `json:"status"`
 	Percent  *flexFloat `json:"percent"`
 	ResetsAt flexTime   `json:"resetsAt"`
-}) ([]WindowUsage, error) {
+}) ([]model.WindowUsage, error) {
 	order := []struct{ key, name string }{
 		{"rolling", "5 小时"},
 		{"weekly", "每周"},
 		{"monthly", "每月"},
 	}
-	var out []WindowUsage
+	var out []model.WindowUsage
 	for _, o := range order {
 		w, ok := usage[o.key]
 		if !ok || w.Percent == nil {
 			continue
 		}
 		pct := float64(*w.Percent)
-		uw := WindowUsage{Name: o.name, UsedPercent: roundPercent(pct)}
+		uw := model.WindowUsage{Name: o.name, UsedPercent: roundPercent(pct)}
 		if pct > 0 {
 			uw.ResetsAt = w.ResetsAt.value()
 		}
@@ -550,15 +481,15 @@ func deref(v *flexFloat) (float64, bool) {
 	return float64(*v), true
 }
 
-func commandCodeNotConfigured() AccountStatus {
-	return AccountStatus{
+func commandCodeNotConfigured() model.AccountStatus {
+	return model.AccountStatus{
 		NotConfigured: true,
 		Hint:          "未配置 API Key。运行 commandcode login，或在 ~/.config/coding-plan-usage/config.json 的 commandcode 数组里填写 apiKey，或设置环境变量 COMMANDCODE_API_KEY。",
 	}
 }
 
-func (c *UsageClient) fetchCommandCodeAccount(ctx context.Context, acc CommandCodeAccount) AccountStatus {
-	st := AccountStatus{Label: strings.TrimSpace(acc.Name)}
+func (c *UsageClient) fetchCommandCodeAccount(ctx context.Context, acc model.CommandCodeAccount) model.AccountStatus {
+	st := model.AccountStatus{Label: strings.TrimSpace(acc.Name)}
 	key := strings.TrimSpace(acc.APIKey)
 	if key == "" {
 		st.NotConfigured = true
@@ -578,7 +509,7 @@ func (c *UsageClient) fetchCommandCodeAccount(ctx context.Context, acc CommandCo
 // fetchCommandCodeV1 uses the /v1 billing endpoints. It reports retryLegacy
 // when those endpoints don't exist (older or different accounts), so the
 // caller can try the CLI's /alpha control-plane routes.
-func (c *UsageClient) fetchCommandCodeV1(ctx context.Context, key string, st AccountStatus) (AccountStatus, bool) {
+func (c *UsageClient) fetchCommandCodeV1(ctx context.Context, key string, st model.AccountStatus) (model.AccountStatus, bool) {
 	base := strings.TrimRight(c.CommandCodeBase, "/")
 	var creditsResp ccCreditsResponse
 	code, err := c.getJSON(ctx, http.MethodGet, base+"/v1/billing/credits", key, nil, &creditsResp)
@@ -606,7 +537,7 @@ func (c *UsageClient) fetchCommandCodeV1(ctx context.Context, key string, st Acc
 	}
 	data := ccDataFromV1(creditsResp)
 	if sub.Data != nil {
-		data.PlanID = firstNonEmpty(data.PlanID, sub.Data.PlanID)
+		data.PlanID = model.FirstNonEmpty(data.PlanID, sub.Data.PlanID)
 		data.PeriodEnd = sub.Data.CurrentPeriodEnd.value()
 		data.Status = sub.Data.Status
 		if sub.Data.CancelAtPeriodEnd != nil && *sub.Data.CancelAtPeriodEnd {
@@ -616,7 +547,7 @@ func (c *UsageClient) fetchCommandCodeV1(ctx context.Context, key string, st Acc
 	return buildCommandCodeStatus(st, data), false
 }
 
-func (c *UsageClient) fetchCommandCodeLegacy(ctx context.Context, key string, st AccountStatus) AccountStatus {
+func (c *UsageClient) fetchCommandCodeLegacy(ctx context.Context, key string, st model.AccountStatus) model.AccountStatus {
 	base := strings.TrimRight(c.CommandCodeBase, "/")
 	// /alpha/whoami tells the organization whose credits these are.
 	var who struct {
@@ -671,7 +602,7 @@ func (c *UsageClient) fetchCommandCodeLegacy(ctx context.Context, key string, st
 	data := ccDataFromV1(creditsResp)
 	var periodStart time.Time
 	if subResp.Data != nil {
-		data.PlanID = firstNonEmpty(data.PlanID, subResp.Data.PlanID)
+		data.PlanID = model.FirstNonEmpty(data.PlanID, subResp.Data.PlanID)
 		data.PeriodEnd = subResp.Data.CurrentPeriodEnd.value()
 		data.Status = subResp.Data.Status
 		periodStart = subResp.Data.CurrentPeriodStart.value()
@@ -748,23 +679,23 @@ func derefOr(v *flexFloat, fallback float64) float64 {
 	return float64(*v)
 }
 
-func ccLimitWindow(l *ccLimit, name string) (WindowUsage, bool) {
+func ccLimitWindow(l *ccLimit, name string) (model.WindowUsage, bool) {
 	if l == nil {
-		return WindowUsage{}, false
+		return model.WindowUsage{}, false
 	}
 	used, okU := deref(l.Used)
 	cap, okC := deref(l.Cap)
 	if !okU || !okC || cap <= 0 {
-		return WindowUsage{}, false
+		return model.WindowUsage{}, false
 	}
-	return WindowUsage{
+	return model.WindowUsage{
 		Name:        name,
 		UsedPercent: roundPercent(used / cap * 100),
 		ResetsAt:    l.ResetAt.value(),
 	}, true
 }
 
-func buildCommandCodeStatus(st AccountStatus, d ccData) AccountStatus {
+func buildCommandCodeStatus(st model.AccountStatus, d ccData) model.AccountStatus {
 	st.Windows = nil
 	st.Balance = ""
 
@@ -794,7 +725,7 @@ func buildCommandCodeStatus(st AccountStatus, d ccData) AccountStatus {
 		if info.Units {
 			pool := math.Max(info.Monthly, d.MonthlyCredits)
 			spent := pool - d.MonthlyCredits
-			uw := WindowUsage{
+			uw := model.WindowUsage{
 				Name:        "Credits",
 				UsedPercent: roundPercent(spent / pool * 100),
 				Display:     creditsDisplay(spent) + " / " + creditsDisplay(pool) + " credits",
@@ -807,7 +738,7 @@ func buildCommandCodeStatus(st AccountStatus, d ccData) AccountStatus {
 		} else {
 			pool := math.Max(info.Monthly, d.MonthlyCredits) + left - d.MonthlyCredits
 			spent := pool - left
-			uw := WindowUsage{
+			uw := model.WindowUsage{
 				Name:        "Credits",
 				UsedPercent: roundPercent(spent / pool * 100),
 				Display:     money(spent) + " / " + money(pool),
@@ -821,7 +752,7 @@ func buildCommandCodeStatus(st AccountStatus, d ccData) AccountStatus {
 		if pool > 0 {
 			pct = *d.TotalCost / pool * 100
 		}
-		uw := WindowUsage{
+		uw := model.WindowUsage{
 			Name:        "Monthly",
 			UsedPercent: roundPercent(pct),
 			Display:     money(*d.TotalCost) + " / " + money(pool),
@@ -836,23 +767,14 @@ func buildCommandCodeStatus(st AccountStatus, d ccData) AccountStatus {
 
 // insertCredits puts the monthly credits window after the 5-hour window and
 // before the weekly one, as magpie shows it.
-func insertCredits(windows []WindowUsage, uw WindowUsage) []WindowUsage {
+func insertCredits(windows []model.WindowUsage, uw model.WindowUsage) []model.WindowUsage {
 	if len(windows) >= 2 {
-		out := make([]WindowUsage, 0, len(windows)+1)
+		out := make([]model.WindowUsage, 0, len(windows)+1)
 		out = append(out, windows[0], uw)
 		out = append(out, windows[1:]...)
 		return out
 	}
 	return append(windows, uw)
-}
-
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
 }
 
 // ---- OpenDesign ------------------------------------------------------------
@@ -881,15 +803,15 @@ type odSummary struct {
 	BalanceUsd                   *flexFloat `json:"balanceUsd"`
 }
 
-func openDesignNotConfigured() AccountStatus {
-	return AccountStatus{
+func openDesignNotConfigured() model.AccountStatus {
+	return model.AccountStatus{
 		NotConfigured: true,
 		Hint:          "未找到 OpenDesign 登录。请登录 OpenDesign 桌面端（读取 ~/.amr/config.json），或在 ~/.config/coding-plan-usage/config.json 的 opendesign 数组里填写 controlKey 与 workspaceId。",
 	}
 }
 
-func (c *UsageClient) fetchOpenDesignAccount(ctx context.Context, acc OpenDesignAccount) AccountStatus {
-	st := AccountStatus{Label: strings.TrimSpace(acc.Name)}
+func (c *UsageClient) fetchOpenDesignAccount(ctx context.Context, acc model.OpenDesignAccount) model.AccountStatus {
+	st := model.AccountStatus{Label: strings.TrimSpace(acc.Name)}
 	key := strings.TrimSpace(acc.ControlKey)
 	if key == "" {
 		st.NotConfigured = true
@@ -924,7 +846,7 @@ func (c *UsageClient) fetchOpenDesignAccount(ctx context.Context, acc OpenDesign
 			}
 			return st
 		}
-		wsID = firstNonEmpty(cur.ActiveWorkspaceID, cur.WorkspaceID)
+		wsID = model.FirstNonEmpty(cur.ActiveWorkspaceID, cur.WorkspaceID)
 		if wsID == "" {
 			st.Error = "OpenDesign 账号没有可用工作区"
 			return st
@@ -994,7 +916,7 @@ func (c *UsageClient) fetchOpenDesignAccount(ctx context.Context, acc OpenDesign
 			if !okU || !okL || limit <= 0 {
 				continue
 			}
-			uw := WindowUsage{
+			uw := model.WindowUsage{
 				Name:        durationName(float64(w.DurationSeconds)),
 				UsedPercent: roundPercent(used / limit * 100),
 				ResetsAt:    w.ResetsAt.value(),

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -14,6 +13,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/devcxl/coding-plan-usage/internal/config"
+	"github.com/devcxl/coding-plan-usage/internal/model"
+	"github.com/devcxl/coding-plan-usage/internal/providers"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -21,8 +23,8 @@ import (
 // app holds the dashboard's state. Signals are written on the main thread
 // only: handlers, timers, and callbacks posted from fetch goroutines.
 type app struct {
-	providers         []providerDef
-	status            map[string]*ui.Signal[*ProviderStatus]
+	providers         []model.ProviderDef
+	status            map[string]*ui.Signal[*model.ProviderStatus]
 	updated           *ui.Signal[time.Time]
 	loading           *ui.Signal[bool]
 	now               *ui.Signal[time.Time]
@@ -34,9 +36,9 @@ type app struct {
 	opencodeNameDraft *ui.Signal[string]
 
 	interval time.Duration
-	client   *UsageClient
-	cfg      func() Config
-	fetch    func(context.Context, Config) []ProviderStatus
+	client   *providers.UsageClient
+	cfg      func() model.Config
+	fetch    func(context.Context, model.Config) []model.ProviderStatus
 
 	autoStart    bool
 	ctx          *ui.Context
@@ -59,29 +61,29 @@ type app struct {
 }
 
 func newApp() *app {
-	client := defaultUsageClient()
+	client := providers.DefaultUsageClient()
 	a := &app{
-		providers:         providerDefs,
-		status:            make(map[string]*ui.Signal[*ProviderStatus], len(providerDefs)),
+		providers:         model.ProviderDefs,
+		status:            make(map[string]*ui.Signal[*model.ProviderStatus], len(model.ProviderDefs)),
 		updated:           ui.NewSignal(time.Time{}),
 		loading:           ui.NewSignal(false),
 		now:               ui.NewSignal(time.Now()),
 		startKey:          ui.NewSignal(1),
-		collapsed:         make(map[string]*ui.Signal[bool], len(providerDefs)),
+		collapsed:         make(map[string]*ui.Signal[bool], len(model.ProviderDefs)),
 		loginOpen:         ui.NewSignal(false),
 		login:             ui.NewSignal[*loginState](nil),
 		opencodeKeyDraft:  ui.NewSignal(""),
 		opencodeNameDraft: ui.NewSignal(""),
 		interval:          300 * time.Second,
 		client:            client,
-		cfg:               systemCredentialConfig,
+		cfg:               config.SystemCredentialConfig,
 		closedCh:          make(chan struct{}),
 	}
-	for _, def := range providerDefs {
-		a.status[def.ID] = ui.NewSignal(&ProviderStatus{ID: def.ID, Name: def.Name})
+	for _, def := range model.ProviderDefs {
+		a.status[def.ID] = ui.NewSignal(&model.ProviderStatus{ID: def.ID, Name: def.Name})
 		a.collapsed[def.ID] = ui.NewSignal(false)
 	}
-	a.fetch = func(ctx context.Context, cfg Config) []ProviderStatus {
+	a.fetch = func(ctx context.Context, cfg model.Config) []model.ProviderStatus {
 		return client.Fetch(ctx, cfg)
 	}
 	return a
@@ -115,7 +117,7 @@ func (a *app) Refresh() {
 			if a.closed {
 				return
 			}
-			if iv := cfg.refreshInterval(); iv != a.interval {
+			if iv := cfg.RefreshInterval(); iv != a.interval {
 				a.interval = iv
 				a.scheduleAuto()
 			}
@@ -125,7 +127,7 @@ func (a *app) Refresh() {
 }
 
 // apply stores fetched results in signals. It runs on the main thread.
-func (a *app) apply(results []ProviderStatus, at time.Time) {
+func (a *app) apply(results []model.ProviderStatus, at time.Time) {
 	for i := range results {
 		st := results[i]
 		if sig, ok := a.status[st.ID]; ok {
@@ -142,8 +144,8 @@ func (a *app) apply(results []ProviderStatus, at time.Time) {
 	}
 }
 
-func (a *app) orderedStatuses() []ProviderStatus {
-	out := make([]ProviderStatus, 0, len(a.providers))
+func (a *app) orderedStatuses() []model.ProviderStatus {
+	out := make([]model.ProviderStatus, 0, len(a.providers))
 	for _, def := range a.providers {
 		if p := a.status[def.ID].Peek(); p != nil {
 			out = append(out, *p)
@@ -209,67 +211,12 @@ func (a *app) stopTimers() {
 
 // ---- formatting ------------------------------------------------------------
 
-func percentText(p float64) string {
-	if math.IsNaN(p) || math.IsInf(p, 0) {
-		return "—"
-	}
-	rounded := math.Round(p)
-	if math.Abs(p-rounded) < 0.05 {
-		return fmt.Sprintf("%.0f%%", rounded)
-	}
-	return fmt.Sprintf("%.1f%%", p)
-}
-
-func resetText(now, resetAt time.Time) string {
-	if resetAt.IsZero() {
-		return ""
-	}
-	d := resetAt.Sub(now)
-	if d <= 0 {
-		return "即将重置"
-	}
-	days := int(d / (24 * time.Hour))
-	d -= time.Duration(days) * 24 * time.Hour
-	hours := int(d / time.Hour)
-	d -= time.Duration(hours) * time.Hour
-	mins := int(d / time.Minute)
-	switch {
-	case days > 0:
-		return fmt.Sprintf("%d 天 %d 小时后重置", days, hours)
-	case hours > 0:
-		return fmt.Sprintf("%d 小时 %d 分钟后重置", hours, mins)
-	default:
-		if mins < 1 {
-			mins = 1
-		}
-		return fmt.Sprintf("%d 分钟后重置", mins)
-	}
-}
-
-// maxUsed returns the highest used percentage among all windows of all
-// accounts of a provider. The tray shows each provider once, so its bar and
-// summary follow the account closest to its limit.
-func maxUsed(st ProviderStatus) (float64, bool) {
-	best, found := 0.0, false
-	for _, acc := range st.Accounts {
-		if acc.NotConfigured {
-			continue
-		}
-		for _, w := range acc.Windows {
-			if !found || w.UsedPercent > best {
-				best, found = w.UsedPercent, true
-			}
-		}
-	}
-	return best, found
-}
-
 // tooltipText is the tray's summary of all three providers.
-func tooltipText(statuses []ProviderStatus) string {
+func tooltipText(statuses []model.ProviderStatus) string {
 	parts := make([]string, 0, len(statuses))
 	for _, st := range statuses {
-		if pct, ok := maxUsed(st); ok {
-			parts = append(parts, st.Name+" "+percentText(pct))
+		if pct, ok := model.MaxUsed(st); ok {
+			parts = append(parts, st.Name+" "+model.PercentText(pct))
 		} else {
 			parts = append(parts, st.Name+" —")
 		}
@@ -282,7 +229,7 @@ func tooltipText(statuses []ProviderStatus) string {
 // drawTrayIcon draws three bars (one per provider) showing how much of each
 // plan is used: green under 75%, amber to 90%, red above. Missing providers
 // draw as an empty track.
-func drawTrayIcon(statuses []ProviderStatus, template bool) []byte {
+func drawTrayIcon(statuses []model.ProviderStatus, template bool) []byte {
 	const size = 32
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
 
@@ -292,7 +239,7 @@ func drawTrayIcon(statuses []ProviderStatus, template bool) []byte {
 			y := 7 + i*7
 			drawRoundRect(img, 5, y, 26, y+4, 2, color.NRGBA{A: 40})
 			if i < len(statuses) {
-				if pct, ok := maxUsed(statuses[i]); ok {
+				if pct, ok := model.MaxUsed(statuses[i]); ok {
 					w := int(math.Round(20 * clampPct(pct) / 100))
 					if w < 1 {
 						w = 1
@@ -309,7 +256,7 @@ func drawTrayIcon(statuses []ProviderStatus, template bool) []byte {
 			y := 8 + i*7
 			drawRoundRect(img, 6, y, 26, y+4, 2, track)
 			if i < len(statuses) {
-				if pct, ok := maxUsed(statuses[i]); ok {
+				if pct, ok := model.MaxUsed(statuses[i]); ok {
 					w := int(math.Round(20 * clampPct(pct) / 100))
 					if w < 1 {
 						w = 1
@@ -413,7 +360,7 @@ func (a *app) updateTray() {
 // ui-state.json. Tests leave the path empty to avoid touching user files.
 func (a *app) enablePersistence(path string) {
 	a.statePath = path
-	for id, collapsed := range loadSavedUIState(path) {
+	for id, collapsed := range config.LoadSavedUIState(path) {
 		if sig, ok := a.collapsed[id]; ok {
 			sig.Set(collapsed)
 		}
@@ -436,7 +383,7 @@ func (a *app) toggleCollapsed(id string) {
 			saved[def.ID] = true
 		}
 	}
-	_ = saveUIState(a.statePath, saved)
+	_ = config.SaveUIState(a.statePath, saved)
 }
 
 // ---- real app setup --------------------------------------------------------
@@ -512,6 +459,6 @@ func (a *app) ready() {
 }
 
 // refreshStub lets tests apply data without a network call.
-func (a *app) refreshStub(results []ProviderStatus) {
+func (a *app) refreshStub(results []model.ProviderStatus) {
 	a.apply(results, time.Unix(1_000_000, 0))
 }

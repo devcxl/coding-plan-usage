@@ -9,16 +9,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devcxl/coding-plan-usage/internal/config"
+	"github.com/devcxl/coding-plan-usage/internal/model"
+	"github.com/devcxl/coding-plan-usage/internal/providers"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestCommandCodeBrowserLoginFlow(t *testing.T) {
 	a := newApp()
-	a.cfg = func() Config { return Config{RefreshSeconds: 300} }
-	a.fetch = func(context.Context, Config) []ProviderStatus { return sampleStatuses(time.Unix(1_000_000, 0)) }
+	a.cfg = func() model.Config { return model.Config{RefreshSeconds: 300} }
+	a.fetch = func(context.Context, model.Config) []model.ProviderStatus {
+		return sampleStatuses(time.Unix(1_000_000, 0))
+	}
 	// The Studio URL is only used to build the link; the local callback is real.
-	a.client = &UsageClient{HTTP: http.DefaultClient, CommandCodeStudio: "https://commandcode.ai"}
-	accountsPath := managedAccountsPath(t.TempDir())
+	a.client = &providers.UsageClient{HTTP: http.DefaultClient, CommandCodeStudio: "https://commandcode.ai"}
+	accountsPath := config.ManagedAccountsPath(t.TempDir())
 	a.accountsPath = accountsPath
 
 	tt := ui.NewTester(a.view, 440, 900)
@@ -67,7 +72,7 @@ func TestCommandCodeBrowserLoginFlow(t *testing.T) {
 	if a.loginOpen.Peek() == false {
 		t.Fatal("wrong state accepted the login")
 	}
-	if len(readManagedAccounts(accountsPath).CommandCode) != 0 {
+	if len(config.ReadManagedAccounts(accountsPath).CommandCode) != 0 {
 		t.Fatal("wrong state saved an account")
 	}
 
@@ -89,13 +94,13 @@ func TestCommandCodeBrowserLoginFlow(t *testing.T) {
 	if a.loginOpen.Peek() {
 		t.Fatalf("Command Code login did not finish: %+v", a.login.Peek())
 	}
-	saved := readManagedAccounts(accountsPath).CommandCode
+	saved := config.ReadManagedAccounts(accountsPath).CommandCode
 	if len(saved) != 1 || saved[0].APIKey != "cc-new-key" || saved[0].Name != "工作号" {
 		t.Errorf("saved Command Code accounts = %+v", saved)
 	}
 	// The saved account is picked up by the credential loader.
 	configDir := filepath.Dir(filepath.Dir(accountsPath))
-	cfg := loadCredentialConfig(t.TempDir(), configDir, t.TempDir(), func(string) string { return "" })
+	cfg := config.LoadCredentialConfig(t.TempDir(), configDir, t.TempDir(), func(string) string { return "" })
 	if len(cfg.CommandCodeAccounts) != 1 || cfg.CommandCodeAccounts[0].APIKey != "cc-new-key" {
 		t.Errorf("loaded accounts = %+v", cfg.CommandCodeAccounts)
 	}
@@ -129,9 +134,11 @@ func TestCommandCodeLoginCallbackJSON(t *testing.T) {
 
 func TestOpenCodeKeyLoginDialog(t *testing.T) {
 	a := newApp()
-	a.cfg = func() Config { return Config{RefreshSeconds: 300} }
-	a.fetch = func(context.Context, Config) []ProviderStatus { return sampleStatuses(time.Unix(1_000_000, 0)) }
-	accountsPath := managedAccountsPath(t.TempDir())
+	a.cfg = func() model.Config { return model.Config{RefreshSeconds: 300} }
+	a.fetch = func(context.Context, model.Config) []model.ProviderStatus {
+		return sampleStatuses(time.Unix(1_000_000, 0))
+	}
+	accountsPath := config.ManagedAccountsPath(t.TempDir())
 	a.accountsPath = accountsPath
 	tt := ui.NewTester(a.view, 440, 900)
 	if !tt.HasText("＋ 添加 OpenCode Go 账号") {
@@ -153,7 +160,7 @@ func TestOpenCodeKeyLoginDialog(t *testing.T) {
 	if a.loginOpen.Peek() {
 		t.Error("dialog should close after saving")
 	}
-	saved := readManagedAccounts(accountsPath).OpenCode
+	saved := config.ReadManagedAccounts(accountsPath).OpenCode
 	if len(saved) != 1 || saved[0].APIKey != "sk-new-key" || saved[0].Name != "个人" {
 		t.Errorf("saved OpenCode accounts = %+v", saved)
 	}

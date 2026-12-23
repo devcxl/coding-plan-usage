@@ -115,18 +115,21 @@ MYGO_AUTOMATION=/tmp/cpu.sock mygo-automation snapshot
 
 ## 代码结构
 
-| 文件 | 职责 |
-| --- | --- |
-| `main.go` | 应用入口、托盘应用激活策略 |
-| `app.go` | 状态信号、刷新调度、托盘图标/Tooltip/菜单、窗口与托盘交互 |
-| `view.go` | MyGo 原生 UI 视图：标题栏与三张供应商卡片 |
-| `providers.go` | 三家用量 HTTP 请求、响应解析、错误处理 |
-| `config.go` | 配置文件、`accounts.json`、环境变量、工具登录文件的凭据解析与保存 |
-| `opendesign_login.go` | 应用内登录弹窗与 OpenDesign 设备授权流程 |
-| `commandcode_login.go` | Command Code 浏览器登录（本地回调接收 API Key） |
-| `opencode_login.go` | OpenCode Go API Key 录入与保存 |
-| `automation_e2e.go` | `e2e` 构建标签下的 MyGo 自动化插件入口 |
-| `*_test.go` | 解析/请求/配置/格式化测试与 `ui.NewTester` 视图测试 |
+包依赖关系与分层规范见 [`docs/package-dependency-graph.md`](docs/package-dependency-graph.md)，由 `layers_test.go` 自动校验。
+
+| 包 | 文件 | 职责 |
+| --- | --- | --- |
+| 根包 `main` | `main.go` | 应用入口、托盘应用激活策略 |
+| 根包 `main` | `app.go` | 状态信号、刷新调度、托盘图标/Tooltip/菜单、窗口与托盘交互 |
+| 根包 `main` | `view.go` | MyGo 原生 UI 视图：标题栏与三张供应商卡片 |
+| 根包 `main` | `opendesign_login.go` | 应用内登录弹窗与 OpenDesign 设备授权流程 |
+| 根包 `main` | `commandcode_login.go` | Command Code 浏览器登录（本地回调接收 API Key） |
+| 根包 `main` | `opencode_login.go` | OpenCode Go API Key 录入与保存 |
+| 根包 `main` | `automation_e2e.go` | `e2e` 构建标签下的 MyGo 自动化插件入口 |
+| `internal/providers` | `providers.go`、`opauth.go` | 三家用量 HTTP 请求、响应解析、错误处理、OpenDesign 设备授权 HTTP 接口 |
+| `internal/config` | `config.go` | 配置文件、`accounts.json`、环境变量、工具登录文件的凭据解析与保存、UI 状态持久化 |
+| `internal/model` | `model.go`、`format.go` | 共享数据结构、供应商定义、纯展示格式化辅助 |
+| 各包 | `*_test.go` | 解析/请求/配置/格式化测试、`ui.NewTester` 视图测试与分层依赖测试 |
 
 ## 说明
 

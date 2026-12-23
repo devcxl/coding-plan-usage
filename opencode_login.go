@@ -1,6 +1,11 @@
 package main
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/devcxl/coding-plan-usage/internal/config"
+	"github.com/devcxl/coding-plan-usage/internal/model"
+)
 
 const openCodeConsoleURL = "https://opencode.ai/console"
 
@@ -30,7 +35,7 @@ func (a *app) saveOpenCodeKeyLogin() {
 	}
 	name := strings.TrimSpace(a.opencodeNameDraft.Peek())
 	if a.accountsPath != "" {
-		if err := addManagedOpenCodeAccount(a.accountsPath, OpenCodeAccount{Name: name, APIKey: key}); err != nil {
+		if err := config.AddManagedOpenCodeAccount(a.accountsPath, model.OpenCodeAccount{Name: name, APIKey: key}); err != nil {
 			a.login.Set(&loginState{Provider: "opencode", Status: "error", Error: "保存账号失败：" + err.Error()})
 			return
 		}

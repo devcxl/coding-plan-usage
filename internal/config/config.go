@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
 	"bytes"
@@ -7,7 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
+
+	"github.com/devcxl/coding-plan-usage/internal/model"
 )
 
 // appConfigDir is where the app looks for its config file:
@@ -35,7 +36,7 @@ type rawOpenCodeAccount struct {
 }
 
 type openCodeFile struct {
-	Accounts []OpenCodeAccount
+	Accounts []model.OpenCodeAccount
 }
 
 func (f *openCodeFile) UnmarshalJSON(b []byte) error {
@@ -59,8 +60,8 @@ func (f *openCodeFile) UnmarshalJSON(b []byte) error {
 		if key == "" {
 			continue
 		}
-		f.Accounts = append(f.Accounts, OpenCodeAccount{
-			Name:   firstNonEmpty(r.Name, r.Label),
+		f.Accounts = append(f.Accounts, model.OpenCodeAccount{
+			Name:   model.FirstNonEmpty(r.Name, r.Label),
 			APIKey: key,
 		})
 	}
@@ -75,7 +76,7 @@ type rawOpenDesignAccount struct {
 }
 
 type openDesignFile struct {
-	Accounts []OpenDesignAccount
+	Accounts []model.OpenDesignAccount
 }
 
 func (f *openDesignFile) UnmarshalJSON(b []byte) error {
@@ -99,8 +100,8 @@ func (f *openDesignFile) UnmarshalJSON(b []byte) error {
 		if key == "" {
 			continue
 		}
-		f.Accounts = append(f.Accounts, OpenDesignAccount{
-			Name:        firstNonEmpty(r.Name, r.Label),
+		f.Accounts = append(f.Accounts, model.OpenDesignAccount{
+			Name:        model.FirstNonEmpty(r.Name, r.Label),
 			ControlKey:  key,
 			WorkspaceID: strings.TrimSpace(r.WorkspaceID),
 		})
@@ -115,7 +116,7 @@ type rawCommandCodeAccount struct {
 }
 
 type commandCodeFile struct {
-	Accounts []CommandCodeAccount
+	Accounts []model.CommandCodeAccount
 }
 
 func (f *commandCodeFile) UnmarshalJSON(b []byte) error {
@@ -139,8 +140,8 @@ func (f *commandCodeFile) UnmarshalJSON(b []byte) error {
 		if key == "" {
 			continue
 		}
-		f.Accounts = append(f.Accounts, CommandCodeAccount{
-			Name:   firstNonEmpty(r.Name, r.Label),
+		f.Accounts = append(f.Accounts, model.CommandCodeAccount{
+			Name:   model.FirstNonEmpty(r.Name, r.Label),
 			APIKey: key,
 		})
 	}
@@ -162,22 +163,22 @@ type fileAccount struct {
 	WorkspaceID string `json:"workspaceId,omitempty"`
 }
 
-func managedAccountsPath(configDir string) string {
+func ManagedAccountsPath(configDir string) string {
 	return filepath.Join(appConfigDir(configDir), "accounts.json")
 }
 
-func systemManagedAccountsPath() string {
-	return managedAccountsPath(systemConfigDir())
+func SystemManagedAccountsPath() string {
+	return ManagedAccountsPath(systemConfigDir())
 }
 
-func readManagedAccounts(path string) managedAccountsFile {
+func ReadManagedAccounts(path string) managedAccountsFile {
 	var mf managedAccountsFile
 	_ = readJSONFile(path, &mf)
 	return mf
 }
 
 func updateManagedAccounts(path string, mutate func(*managedAccountsFile) error) error {
-	mf := readManagedAccounts(path)
+	mf := ReadManagedAccounts(path)
 	if err := mutate(&mf); err != nil {
 		return err
 	}
@@ -212,9 +213,9 @@ func upsertFileAccount(list []fileAccount, acc fileAccount, same func(a, b fileA
 	return append(list, acc)
 }
 
-// addManagedOpenDesignAccount adds (or updates) an OpenDesign account in
+// AddManagedOpenDesignAccount adds (or updates) an OpenDesign account in
 // accounts.json, read-modify-write so other providers' managed accounts stay.
-func addManagedOpenDesignAccount(path string, acc OpenDesignAccount) error {
+func AddManagedOpenDesignAccount(path string, acc model.OpenDesignAccount) error {
 	acc.ControlKey = strings.TrimSpace(acc.ControlKey)
 	acc.WorkspaceID = strings.TrimSpace(acc.WorkspaceID)
 	acc.Name = strings.TrimSpace(acc.Name)
@@ -231,8 +232,8 @@ func addManagedOpenDesignAccount(path string, acc OpenDesignAccount) error {
 	})
 }
 
-// addManagedOpenCodeAccount adds (or updates) an OpenCode Go API key.
-func addManagedOpenCodeAccount(path string, acc OpenCodeAccount) error {
+// AddManagedOpenCodeAccount adds (or updates) an OpenCode Go API key.
+func AddManagedOpenCodeAccount(path string, acc model.OpenCodeAccount) error {
 	acc.APIKey = strings.TrimSpace(acc.APIKey)
 	acc.Name = strings.TrimSpace(acc.Name)
 	if acc.APIKey == "" {
@@ -248,8 +249,8 @@ func addManagedOpenCodeAccount(path string, acc OpenCodeAccount) error {
 	})
 }
 
-// addManagedCommandCodeAccount adds (or updates) a Command Code API key.
-func addManagedCommandCodeAccount(path string, acc CommandCodeAccount) error {
+// AddManagedCommandCodeAccount adds (or updates) a Command Code API key.
+func AddManagedCommandCodeAccount(path string, acc model.CommandCodeAccount) error {
 	acc.APIKey = strings.TrimSpace(acc.APIKey)
 	acc.Name = strings.TrimSpace(acc.Name)
 	if acc.APIKey == "" {
@@ -265,12 +266,12 @@ func addManagedCommandCodeAccount(path string, acc CommandCodeAccount) error {
 	})
 }
 
-// loadCredentialConfig resolves credentials from:
+// LoadCredentialConfig resolves credentials from:
 //  1. environment variables (added as an account, deduplicated by key),
 //  2. the app's config.json (an array of accounts per provider),
 //  3. each tool's own local sign-in file when the config lists no accounts.
-func loadCredentialConfig(home, configDir, dataDir string, getenv func(string) string) Config {
-	cfg := Config{RefreshSeconds: 300}
+func LoadCredentialConfig(home, configDir, dataDir string, getenv func(string) string) model.Config {
+	cfg := model.Config{RefreshSeconds: 300}
 
 	cfgPath := getenv("CODING_PLAN_USAGE_CONFIG")
 	if cfgPath == "" {
@@ -287,20 +288,20 @@ func loadCredentialConfig(home, configDir, dataDir string, getenv func(string) s
 	}
 	// Program-managed accounts (added from the in-app login) sit beside the
 	// hand-written config and merge with it.
-	mf := readManagedAccounts(managedAccountsPath(configDir))
+	mf := ReadManagedAccounts(ManagedAccountsPath(configDir))
 	for _, x := range mf.OpenCode {
 		if key := strings.TrimSpace(x.APIKey); key != "" {
-			cfg.OpenCodeAccounts = appendUniqueOpenCode(cfg.OpenCodeAccounts, OpenCodeAccount{Name: strings.TrimSpace(x.Name), APIKey: key})
+			cfg.OpenCodeAccounts = appendUniqueOpenCode(cfg.OpenCodeAccounts, model.OpenCodeAccount{Name: strings.TrimSpace(x.Name), APIKey: key})
 		}
 	}
 	for _, x := range mf.OpenDesign {
 		if key := strings.TrimSpace(x.ControlKey); key != "" {
-			cfg.OpenDesignAccounts = appendUniqueOpenDesign(cfg.OpenDesignAccounts, OpenDesignAccount{Name: strings.TrimSpace(x.Name), ControlKey: key, WorkspaceID: strings.TrimSpace(x.WorkspaceID)})
+			cfg.OpenDesignAccounts = appendUniqueOpenDesign(cfg.OpenDesignAccounts, model.OpenDesignAccount{Name: strings.TrimSpace(x.Name), ControlKey: key, WorkspaceID: strings.TrimSpace(x.WorkspaceID)})
 		}
 	}
 	for _, x := range mf.CommandCode {
 		if key := strings.TrimSpace(x.APIKey); key != "" {
-			cfg.CommandCodeAccounts = appendUniqueCommandCode(cfg.CommandCodeAccounts, CommandCodeAccount{Name: strings.TrimSpace(x.Name), APIKey: key})
+			cfg.CommandCodeAccounts = appendUniqueCommandCode(cfg.CommandCodeAccounts, model.CommandCodeAccount{Name: strings.TrimSpace(x.Name), APIKey: key})
 		}
 	}
 	if cfg.RefreshSeconds < 30 {
@@ -329,14 +330,14 @@ func loadCredentialConfig(home, configDir, dataDir string, getenv func(string) s
 	// Environment variables add an account named for their source; a key
 	// already in the list is not added twice.
 	if v := strings.TrimSpace(getenv("OPENCODE_GO_API_KEY")); v != "" {
-		cfg.OpenCodeAccounts = prependUniqueOpenCode(cfg.OpenCodeAccounts, OpenCodeAccount{Name: "环境变量", APIKey: v})
+		cfg.OpenCodeAccounts = prependUniqueOpenCode(cfg.OpenCodeAccounts, model.OpenCodeAccount{Name: "环境变量", APIKey: v})
 	}
 	if v := strings.TrimSpace(getenv("COMMANDCODE_API_KEY")); v != "" {
-		cfg.CommandCodeAccounts = prependUniqueCommandCode(cfg.CommandCodeAccounts, CommandCodeAccount{Name: "环境变量", APIKey: v})
+		cfg.CommandCodeAccounts = prependUniqueCommandCode(cfg.CommandCodeAccounts, model.CommandCodeAccount{Name: "环境变量", APIKey: v})
 	}
 	if v := strings.TrimSpace(getenv("OPENDESIGN_CONTROL_KEY")); v != "" {
 		ws := strings.TrimSpace(getenv("OPENDESIGN_WORKSPACE_ID"))
-		cfg.OpenDesignAccounts = prependUniqueOpenDesign(cfg.OpenDesignAccounts, OpenDesignAccount{Name: "环境变量", ControlKey: v, WorkspaceID: ws})
+		cfg.OpenDesignAccounts = prependUniqueOpenDesign(cfg.OpenDesignAccounts, model.OpenDesignAccount{Name: "环境变量", ControlKey: v, WorkspaceID: ws})
 	} else if ws := strings.TrimSpace(getenv("OPENDESIGN_WORKSPACE_ID")); ws != "" && len(cfg.OpenDesignAccounts) > 0 && cfg.OpenDesignAccounts[0].WorkspaceID == "" {
 		// A workspace variable alone applies to the first account.
 		cfg.OpenDesignAccounts[0].WorkspaceID = ws
@@ -353,13 +354,13 @@ func systemConfigDir() string {
 	return filepath.Join(home, ".config")
 }
 
-func systemCredentialConfig() Config {
+func SystemCredentialConfig() model.Config {
 	home, _ := os.UserHomeDir()
 	dataDir := os.Getenv("XDG_DATA_HOME")
 	if dataDir == "" {
 		dataDir = filepath.Join(home, ".local", "share")
 	}
-	return loadCredentialConfig(home, systemConfigDir(), dataDir, os.Getenv)
+	return LoadCredentialConfig(home, systemConfigDir(), dataDir, os.Getenv)
 }
 
 // savedUIState is the app's small UI state, kept beside config.json:
@@ -368,11 +369,11 @@ type savedUIState struct {
 	Collapsed map[string]bool `json:"collapsed"`
 }
 
-func systemUIStatePath() string {
+func SystemUIStatePath() string {
 	return filepath.Join(appConfigDir(systemConfigDir()), "ui-state.json")
 }
 
-func loadSavedUIState(path string) map[string]bool {
+func LoadSavedUIState(path string) map[string]bool {
 	var st savedUIState
 	if err := readJSONFile(path, &st); err != nil {
 		return nil
@@ -380,7 +381,7 @@ func loadSavedUIState(path string) map[string]bool {
 	return st.Collapsed
 }
 
-func saveUIState(path string, collapsed map[string]bool) error {
+func SaveUIState(path string, collapsed map[string]bool) error {
 	b, err := json.MarshalIndent(savedUIState{Collapsed: collapsed}, "", "  ")
 	if err != nil {
 		return err
@@ -391,41 +392,34 @@ func saveUIState(path string, collapsed map[string]bool) error {
 	return os.WriteFile(path, append(b, '\n'), 0o600)
 }
 
-func (c Config) refreshInterval() time.Duration {
-	if c.RefreshSeconds <= 0 {
-		return 300 * time.Second
-	}
-	return time.Duration(c.RefreshSeconds) * time.Second
-}
-
-func prependUniqueOpenCode(list []OpenCodeAccount, acc OpenCodeAccount) []OpenCodeAccount {
+func prependUniqueOpenCode(list []model.OpenCodeAccount, acc model.OpenCodeAccount) []model.OpenCodeAccount {
 	for _, a := range list {
 		if strings.TrimSpace(a.APIKey) == acc.APIKey {
 			return list
 		}
 	}
-	return append([]OpenCodeAccount{acc}, list...)
+	return append([]model.OpenCodeAccount{acc}, list...)
 }
 
-func prependUniqueCommandCode(list []CommandCodeAccount, acc CommandCodeAccount) []CommandCodeAccount {
+func prependUniqueCommandCode(list []model.CommandCodeAccount, acc model.CommandCodeAccount) []model.CommandCodeAccount {
 	for _, a := range list {
 		if strings.TrimSpace(a.APIKey) == acc.APIKey {
 			return list
 		}
 	}
-	return append([]CommandCodeAccount{acc}, list...)
+	return append([]model.CommandCodeAccount{acc}, list...)
 }
 
-func prependUniqueOpenDesign(list []OpenDesignAccount, acc OpenDesignAccount) []OpenDesignAccount {
+func prependUniqueOpenDesign(list []model.OpenDesignAccount, acc model.OpenDesignAccount) []model.OpenDesignAccount {
 	for _, a := range list {
 		if strings.TrimSpace(a.ControlKey) == acc.ControlKey && strings.TrimSpace(a.WorkspaceID) == acc.WorkspaceID {
 			return list
 		}
 	}
-	return append([]OpenDesignAccount{acc}, list...)
+	return append([]model.OpenDesignAccount{acc}, list...)
 }
 
-func appendUniqueOpenCode(list []OpenCodeAccount, acc OpenCodeAccount) []OpenCodeAccount {
+func appendUniqueOpenCode(list []model.OpenCodeAccount, acc model.OpenCodeAccount) []model.OpenCodeAccount {
 	for _, a := range list {
 		if strings.TrimSpace(a.APIKey) == strings.TrimSpace(acc.APIKey) {
 			return list
@@ -434,7 +428,7 @@ func appendUniqueOpenCode(list []OpenCodeAccount, acc OpenCodeAccount) []OpenCod
 	return append(list, acc)
 }
 
-func appendUniqueCommandCode(list []CommandCodeAccount, acc CommandCodeAccount) []CommandCodeAccount {
+func appendUniqueCommandCode(list []model.CommandCodeAccount, acc model.CommandCodeAccount) []model.CommandCodeAccount {
 	for _, a := range list {
 		if strings.TrimSpace(a.APIKey) == strings.TrimSpace(acc.APIKey) {
 			return list
@@ -443,7 +437,7 @@ func appendUniqueCommandCode(list []CommandCodeAccount, acc CommandCodeAccount) 
 	return append(list, acc)
 }
 
-func appendUniqueOpenDesign(list []OpenDesignAccount, acc OpenDesignAccount) []OpenDesignAccount {
+func appendUniqueOpenDesign(list []model.OpenDesignAccount, acc model.OpenDesignAccount) []model.OpenDesignAccount {
 	for _, a := range list {
 		if strings.TrimSpace(a.ControlKey) == strings.TrimSpace(acc.ControlKey) && strings.TrimSpace(a.WorkspaceID) == strings.TrimSpace(acc.WorkspaceID) {
 			return list
@@ -452,7 +446,7 @@ func appendUniqueOpenDesign(list []OpenDesignAccount, acc OpenDesignAccount) []O
 	return append(list, acc)
 }
 
-func hasOpenDesignControlKey(list []OpenDesignAccount, key string) bool {
+func hasOpenDesignControlKey(list []model.OpenDesignAccount, key string) bool {
 	key = strings.TrimSpace(key)
 	if key == "" {
 		return true
@@ -478,7 +472,7 @@ func readJSONFile(path string, v any) error {
 
 // openCodeAccountsFromAuth reads every OpenCode Go-like API entry in
 // OpenCode's own auth.json. Entries named for the Go plan come first.
-func openCodeAccountsFromAuth(path string) []OpenCodeAccount {
+func openCodeAccountsFromAuth(path string) []model.OpenCodeAccount {
 	var entries map[string]struct {
 		Type string `json:"type"`
 		Key  string `json:"key"`
@@ -517,15 +511,15 @@ func openCodeAccountsFromAuth(path string) []OpenCodeAccount {
 		}
 		return cands[i].id < cands[j].id
 	})
-	out := make([]OpenCodeAccount, 0, len(cands))
+	out := make([]model.OpenCodeAccount, 0, len(cands))
 	for _, c := range cands {
-		out = append(out, OpenCodeAccount{Name: c.id, APIKey: c.key})
+		out = append(out, model.OpenCodeAccount{Name: c.id, APIKey: c.key})
 	}
 	return out
 }
 
 // commandCodeAccountsFromAuth reads the key `commandcode login` saved.
-func commandCodeAccountsFromAuth(path string) []CommandCodeAccount {
+func commandCodeAccountsFromAuth(path string) []model.CommandCodeAccount {
 	var a struct {
 		APIKey string `json:"apiKey"`
 		Key    string `json:"key"`
@@ -533,17 +527,17 @@ func commandCodeAccountsFromAuth(path string) []CommandCodeAccount {
 	if err := readJSONFile(path, &a); err != nil {
 		return nil
 	}
-	key := firstNonEmpty(a.APIKey, a.Key)
+	key := model.FirstNonEmpty(a.APIKey, a.Key)
 	if key == "" {
 		return nil
 	}
-	return []CommandCodeAccount{{Name: "CLI 登录", APIKey: key}}
+	return []model.CommandCodeAccount{{Name: "CLI 登录", APIKey: key}}
 }
 
 // openDesignAccountsFromProfiles reads the OpenDesign desktop app's sign-in
 // from ~/.amr/config.json, read-only. profiles.prod comes first; other
 // profiles are kept in name order as additional accounts.
-func openDesignAccountsFromProfiles(path string) []OpenDesignAccount {
+func openDesignAccountsFromProfiles(path string) []model.OpenDesignAccount {
 	var cfg struct {
 		Profiles map[string]struct {
 			ControlKey        string `json:"controlKey"`
@@ -576,7 +570,7 @@ func openDesignAccountsFromProfiles(path string) []OpenDesignAccount {
 		return false
 	})
 	seen := map[string]bool{}
-	var out []OpenDesignAccount
+	var out []model.OpenDesignAccount
 	for _, name := range names {
 		p := cfg.Profiles[name]
 		key := strings.TrimSpace(p.ControlKey)
@@ -584,7 +578,7 @@ func openDesignAccountsFromProfiles(path string) []OpenDesignAccount {
 			continue
 		}
 		seen[key] = true
-		ws := firstNonEmpty(p.WorkspaceID, p.ActiveWorkspaceID)
+		ws := model.FirstNonEmpty(p.WorkspaceID, p.ActiveWorkspaceID)
 		if ws == "" && p.Workspace != nil {
 			ws = strings.TrimSpace(p.Workspace.ID)
 		}
@@ -595,7 +589,7 @@ func openDesignAccountsFromProfiles(path string) []OpenDesignAccount {
 		if label == "" && name != "prod" {
 			label = name
 		}
-		out = append(out, OpenDesignAccount{Name: label, ControlKey: key, WorkspaceID: ws})
+		out = append(out, model.OpenDesignAccount{Name: label, ControlKey: key, WorkspaceID: ws})
 	}
 	return out
 }

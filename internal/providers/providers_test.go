@@ -1,4 +1,4 @@
-package main
+package providers
 
 import (
 	"context"
@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/devcxl/coding-plan-usage/internal/model"
 )
 
 func TestParseOpenCodeUsage(t *testing.T) {
@@ -62,7 +64,7 @@ func TestFetchOpenCode(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := &UsageClient{HTTP: srv.Client(), OpenCodeURL: srv.URL, CommandCodeBase: srv.URL, OpenDesignBase: srv.URL}
-	st := c.fetchOpenCodeAccount(context.Background(), OpenCodeAccount{APIKey: "oc-key"})
+	st := c.fetchOpenCodeAccount(context.Background(), model.OpenCodeAccount{APIKey: "oc-key"})
 	if st.Error != "" || st.NotConfigured {
 		t.Fatalf("unexpected error: %+v", st)
 	}
@@ -77,12 +79,12 @@ func TestFetchOpenCodeErrors(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := &UsageClient{HTTP: srv.Client(), OpenCodeURL: srv.URL}
-	st := c.fetchOpenCodeAccount(context.Background(), OpenCodeAccount{APIKey: "k"})
+	st := c.fetchOpenCodeAccount(context.Background(), model.OpenCodeAccount{APIKey: "k"})
 	if !strings.Contains(st.Error, "没有 OpenCode Go 订阅") {
 		t.Errorf("error = %q", st.Error)
 	}
 
-	st = c.fetchOpenCodeAccount(context.Background(), OpenCodeAccount{})
+	st = c.fetchOpenCodeAccount(context.Background(), model.OpenCodeAccount{})
 	if !st.NotConfigured || st.Hint == "" {
 		t.Errorf("not configured = %+v", st)
 	}
@@ -104,7 +106,7 @@ func TestFetchCommandCodeV1(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := &UsageClient{HTTP: srv.Client(), CommandCodeBase: srv.URL}
-	st := c.fetchCommandCodeAccount(context.Background(), CommandCodeAccount{APIKey: "cc-key"})
+	st := c.fetchCommandCodeAccount(context.Background(), model.CommandCodeAccount{APIKey: "cc-key"})
 	if st.Error != "" {
 		t.Fatalf("error = %q", st.Error)
 	}
@@ -123,7 +125,7 @@ func TestFetchCommandCodeV1(t *testing.T) {
 	if st.Windows[2].Name != "每周" {
 		t.Errorf("weekly window = %+v", st.Windows[2])
 	}
-	if got := resetText(time.UnixMilli(1792149831000).Add(-90*time.Minute), time.UnixMilli(1792149831000)); got != "1 小时 30 分钟后重置" {
+	if got := model.ResetText(time.UnixMilli(1792149831000).Add(-90*time.Minute), time.UnixMilli(1792149831000)); got != "1 小时 30 分钟后重置" {
 		t.Errorf("reset text = %q", got)
 	}
 }
@@ -156,7 +158,7 @@ func TestFetchCommandCodeLegacyFallback(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := &UsageClient{HTTP: srv.Client(), CommandCodeBase: srv.URL}
-	st := c.fetchCommandCodeAccount(context.Background(), CommandCodeAccount{APIKey: "k"})
+	st := c.fetchCommandCodeAccount(context.Background(), model.CommandCodeAccount{APIKey: "k"})
 	if st.Error != "" {
 		t.Fatalf("error = %q", st.Error)
 	}
@@ -178,7 +180,7 @@ func TestFetchCommandCodeUnauthorized(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := &UsageClient{HTTP: srv.Client(), CommandCodeBase: srv.URL}
-	st := c.fetchCommandCodeAccount(context.Background(), CommandCodeAccount{APIKey: "bad"})
+	st := c.fetchCommandCodeAccount(context.Background(), model.CommandCodeAccount{APIKey: "bad"})
 	if !strings.Contains(st.Error, "401") {
 		t.Errorf("error = %q", st.Error)
 	}
@@ -208,7 +210,7 @@ func TestFetchOpenDesign(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := &UsageClient{HTTP: srv.Client(), OpenDesignBase: srv.URL}
-	st := c.fetchOpenDesignAccount(context.Background(), OpenDesignAccount{ControlKey: "vela_ctrl_test"})
+	st := c.fetchOpenDesignAccount(context.Background(), model.OpenDesignAccount{ControlKey: "vela_ctrl_test"})
 	if st.Error != "" {
 		t.Fatalf("error = %q", st.Error)
 	}
@@ -243,7 +245,7 @@ func TestFetchOpenDesignNoPlan(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := &UsageClient{HTTP: srv.Client(), OpenDesignBase: srv.URL}
-	st := c.fetchOpenDesignAccount(context.Background(), OpenDesignAccount{ControlKey: "vela_ctrl_x", WorkspaceID: "ws-9"})
+	st := c.fetchOpenDesignAccount(context.Background(), model.OpenDesignAccount{ControlKey: "vela_ctrl_x", WorkspaceID: "ws-9"})
 	if st.Error != "" {
 		t.Fatalf("unexpected error %q", st.Error)
 	}
@@ -257,7 +259,7 @@ func TestFetchOpenDesignNoPlan(t *testing.T) {
 
 func TestFetchOpenDesignRejectsRuntimeKey(t *testing.T) {
 	c := &UsageClient{HTTP: http.DefaultClient, OpenDesignBase: "http://127.0.0.1:1"}
-	st := c.fetchOpenDesignAccount(context.Background(), OpenDesignAccount{ControlKey: "sk-amr-runtime"})
+	st := c.fetchOpenDesignAccount(context.Background(), model.OpenDesignAccount{ControlKey: "sk-amr-runtime"})
 	if !strings.Contains(st.Error, "controlKey") {
 		t.Errorf("error = %q", st.Error)
 	}
@@ -269,22 +271,6 @@ func TestDurationName(t *testing.T) {
 		if got := durationName(in); got != want {
 			t.Errorf("durationName(%v) = %q, want %q", in, got, want)
 		}
-	}
-}
-
-func TestFormatting(t *testing.T) {
-	if got := percentText(32); got != "32%" {
-		t.Errorf("percentText = %q", got)
-	}
-	if got := percentText(32.45); got != "32.5%" {
-		t.Errorf("percentText = %q", got)
-	}
-	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
-	if got := resetText(now, now.Add(26*time.Hour+30*time.Minute)); got != "1 天 2 小时后重置" {
-		t.Errorf("reset = %q", got)
-	}
-	if got := resetText(now, now.Add(-time.Minute)); got != "即将重置" {
-		t.Errorf("reset past = %q", got)
 	}
 }
 
@@ -312,10 +298,10 @@ func TestFetchAllProviders(t *testing.T) {
 		CommandCodeBase: srv.URL,
 		OpenDesignBase:  srv.URL,
 	}
-	out := c.Fetch(context.Background(), Config{
-		OpenCodeAccounts:    []OpenCodeAccount{{APIKey: "oc"}},
-		OpenDesignAccounts:  []OpenDesignAccount{{ControlKey: "vela_ctrl_all", WorkspaceID: "ws-all"}},
-		CommandCodeAccounts: []CommandCodeAccount{{APIKey: "cc"}},
+	out := c.Fetch(context.Background(), model.Config{
+		OpenCodeAccounts:    []model.OpenCodeAccount{{APIKey: "oc"}},
+		OpenDesignAccounts:  []model.OpenDesignAccount{{ControlKey: "vela_ctrl_all", WorkspaceID: "ws-all"}},
+		CommandCodeAccounts: []model.CommandCodeAccount{{APIKey: "cc"}},
 	})
 	if len(out) != 3 {
 		t.Fatalf("results = %d", len(out))
@@ -381,13 +367,13 @@ func TestFetchMultipleAccountsPerProvider(t *testing.T) {
 		CommandCodeBase: srv.URL,
 		OpenDesignBase:  srv.URL,
 	}
-	out := c.Fetch(context.Background(), Config{
-		OpenCodeAccounts: []OpenCodeAccount{{Name: "个人", APIKey: "oc-a"}, {APIKey: "oc-b"}},
-		OpenDesignAccounts: []OpenDesignAccount{
+	out := c.Fetch(context.Background(), model.Config{
+		OpenCodeAccounts: []model.OpenCodeAccount{{Name: "个人", APIKey: "oc-a"}, {APIKey: "oc-b"}},
+		OpenDesignAccounts: []model.OpenDesignAccount{
 			{Name: "工作区 A", ControlKey: "vela_ctrl_1", WorkspaceID: "ws-a"},
 			{Name: "工作区 B", ControlKey: "vela_ctrl_1", WorkspaceID: "ws-b"},
 		},
-		CommandCodeAccounts: []CommandCodeAccount{{Name: "主号", APIKey: "cc-a"}, {Name: "小号", APIKey: "cc-b"}},
+		CommandCodeAccounts: []model.CommandCodeAccount{{Name: "主号", APIKey: "cc-a"}, {Name: "小号", APIKey: "cc-b"}},
 	})
 	if len(out) != 3 {
 		t.Fatalf("providers = %d", len(out))
@@ -409,8 +395,8 @@ func TestFetchMultipleAccountsPerProvider(t *testing.T) {
 		t.Errorf("opencode percents = %+v / %+v", out[0].Accounts[0].Windows, out[0].Accounts[1].Windows)
 	}
 	// The tray summary follows the account closest to its limit.
-	if pct, ok := maxUsed(out[0]); !ok || pct != 66 {
-		t.Errorf("maxUsed = %v, %v", pct, ok)
+	if pct, ok := model.MaxUsed(out[0]); !ok || pct != 66 {
+		t.Errorf("model.MaxUsed = %v, %v", pct, ok)
 	}
 	if out[1].Accounts[0].Windows[0].UsedPercent != 25 || out[1].Accounts[1].Windows[0].UsedPercent != 75 {
 		t.Errorf("opendesign percents = %+v / %+v", out[1].Accounts[0].Windows, out[1].Accounts[1].Windows)
